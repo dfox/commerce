@@ -53,7 +53,8 @@ internal object OrderSpec {
         apply = { current, event ->
             if (event is OrderPlaced) {
                 Order.applyPlaced(event)
-            } else {
+            }
+            else {
                 checkNotNull(current) { "${event.orderId} was changed before it was placed" }.applyEvent(event)
             }
         },

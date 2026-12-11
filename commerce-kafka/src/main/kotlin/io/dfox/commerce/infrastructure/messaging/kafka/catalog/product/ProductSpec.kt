@@ -35,7 +35,8 @@ internal object ProductSpec {
         apply = { current, event ->
             if (event is ProductCreated) {
                 Product.applyCreate(event)
-            } else {
+            }
+            else {
                 checkNotNull(current) { "${event.productId} was changed before it was created" }.applyEvent(event)
             }
         },

@@ -62,6 +62,7 @@ import io.dfox.commerce.service.sales.cart.CartServiceError.ShopperRefused
 import io.dfox.commerce.service.sales.cart.CartServiceError.ShopperLeaveFailed
 import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
+import io.dfox.commerce.domain.sales.shopper.ShopperCursor
 import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
@@ -141,6 +142,7 @@ class CartServiceTest {
         coEvery { shopperRepository.findShopper(any()) } returns null
         coEvery { shopperRepository.findShopper(shopperId) } returns shopper
         coEvery { shopperRepository.save(capture(shopperSaves)) } returns Ok(Unit)
+        coEvery { shopperRepository.findDue(any(), any(), any()) } returns Page(emptyList(), next = null)
         coEvery { checkoutRepository.findOpen(any()) } returns null
         coEvery { checkoutRepository.save(capture(checkoutSaves)) } returns Ok(Unit)
         coEvery { productFamilyRepository.findByIds(emptySet()) } returns emptyMap()
@@ -815,6 +817,24 @@ class CartServiceTest {
         assertEquals(listOf<ServiceEvent>(CartsExpired(later, 2)), serviceAt(later).expireCarts())
         assertEquals(listOf<CartEvent>(cart.expire(later).unwrap(), other.expire(later).unwrap()), cartSaves)
         coVerifyCalled { serviceLog.recordError(ShopperLeaveFailed(later, shopperId, cause = down)) }
+    }
+
+    @Test
+    fun `expire carts has each due shopper whose cart has gone leave, a page at a time, keeps one whose cart is there, and reports how many left`() = runBlocking {
+        val later = at + Cart.EXPIRES_AFTER
+        // Their cart expired without them leaving
+        val gone = Shopper.applyCreate(Shopper.create(ShopperId.random(), cartId = CartId.random(), createdAt = at, signedIn = false))
+        // Left since the page was read, so they're no longer found
+        val leftSince = Shopper.applyCreate(Shopper.create(ShopperId.random(), cartId = CartId.random(), createdAt = at, signedIn = false))
+        val after = ShopperCursor(at, shopper.id)
+        coEvery { cartRepository.findDue(later, null, Page.SIZE) } returns Page(emptyList(), next = null)
+        coEvery { shopperRepository.findDue(later, null, Page.SIZE) } returns Page(listOf(gone, shopper), next = after)
+        coEvery { shopperRepository.findDue(later, after, Page.SIZE) } returns Page(listOf(leftSince), next = null)
+        coEvery { shopperRepository.findShopper(gone.id) } returns gone
+
+        assertEquals(listOf<ServiceEvent>(ShoppersLeft(later, 1)), serviceAt(later).expireCarts())
+        assertEquals(listOf(gone.leave(gone.cartId, later).unwrap()), shopperSaves)
+        coVerifyCalled { serviceLog.recordEvent(ShoppersLeft(later, 1)) }
     }
 
     @Test

@@ -23,8 +23,9 @@ import java.util.Locale
  * matching is a constant score of its rank, and a document takes the best of them, so a list is
  * sorted by score, then by the order's field.
  *
- * A document is written with its version as an external version, `external_gte`, so OpenSearch
- * itself refuses one older than it has, and a refusal is what was meant to happen. Writes don't
+ * A document is written by a script that OpenSearch runs where the document is kept, which leaves
+ * what it has if the new one is behind on any version the two share, and reports that write as a
+ * `noop`, so OpenSearch itself refuses one behind, however the writes interleave. Writes don't
  * wait for the index to refresh, which it does every second, so a search sees them within a second
  * unless [refresh] is called.
  *
@@ -62,36 +63,44 @@ class OpenSearchIndex(
     private var updated = false
 
     /**
-     * Writes the documents in one bulk request, each with its version as an external version, so
-     * OpenSearch itself refuses one older than it has.
+     * Writes the documents in one bulk request, each by [KEEP_UNLESS_BEHIND], which OpenSearch runs
+     * on the document it has, so it refuses one that's behind itself. Two writes to one document at
+     * once are retried by OpenSearch, so the script always sees the other's.
      */
-    override suspend fun putAll(documents: Collection<SearchDocument>) {
+    override suspend fun putAll(documents: Collection<SearchDocument>): Set<String> {
         documents.forEach { document ->
             if (document.sortKeys.keys != sorts) {
                 throw IllegalArgumentException("${document.id} has sort keys for ${document.sortKeys.keys}, not $sorts")
             }
         }
         if (documents.isEmpty()) {
-            return
+            return emptySet()
         }
         ensureCreated()
-        // The bulk API takes a line saying what to do, then the document, for each one
+        // The bulk API takes a line saying what to do, then the update, for each one. An upsert
+        // that runs the script on a document that isn't there yet too, so every write goes one way.
         val body = documents.joinToString(separator = "\n", postfix = "\n") { document ->
             val action = json.createObjectNode().set<JsonNode>(
-                "index",
-                json.createObjectNode()
-                    .put("_id", document.id)
-                    .put("version", document.version)
-                    .put("version_type", "external_gte")
+                "update",
+                json.createObjectNode().put("_id", document.id).put("retry_on_conflict", WRITE_RETRIES)
             )
-            json.writeValueAsString(action) + "\n" + json.writeValueAsString(sourceOf(document))
+            val update = json.createObjectNode()
+                .put("scripted_upsert", true)
+                .set<ObjectNode>("upsert", json.createObjectNode())
+                .set<ObjectNode>(
+                    "script",
+                    json.createObjectNode()
+                        .put("source", KEEP_UNLESS_BEHIND)
+                        .set<ObjectNode>("params", json.createObjectNode().set<ObjectNode>("doc", sourceOf(document)))
+                )
+            json.writeValueAsString(action) + "\n" + json.writeValueAsString(update)
         }
-        val response = http.send("POST", "/_bulk", body, contentType = "application/x-ndjson")
-        val failed = response.path("items").mapNotNull { item -> item.path("index").path("error").takeUnless { it.isMissingNode } }
-            .filterNot { error -> error.path("type").asText() == VERSION_CONFLICT }
+        val items = http.send("POST", "/_bulk", body, contentType = "application/x-ndjson").path("items").map { it.path("update") }
+        val failed = items.mapNotNull { item -> item.path("error").takeUnless { it.isMissingNode } }
         if (failed.isNotEmpty()) {
             throw IllegalStateException("OpenSearch refused documents: $failed")
         }
+        return items.filter { item -> item.path("result").asText() == NOOP }.map { item -> item.path("_id").asText() }.toSet()
     }
 
     /**
@@ -518,6 +527,7 @@ class OpenSearchIndex(
     private fun sourceOf(document: SearchDocument): ObjectNode =
         json.createObjectNode()
             .put("id", document.id)
+            .set<ObjectNode>("versions", json.valueToTree(document.versions))
             .put("group", document.group)
             .set<ObjectNode>("keywords", json.valueToTree(document.keywords))
             .set<ObjectNode>("text", json.valueToTree(byLanguage(document.text)))
@@ -571,6 +581,8 @@ class OpenSearchIndex(
         val sortFields = json.createObjectNode().apply { sorts.forEach { sort -> set<JsonNode>(sort, keyword) } }
         val properties = json.createObjectNode()
             .set<ObjectNode>("id", keyword)
+            // Only read by the script that writes, and named by what each document is made from
+            .set<ObjectNode>("versions", json.createObjectNode().put("type", "object").put("enabled", false))
             .set<ObjectNode>("group", keyword)
             .set<ObjectNode>("keywords", json.createObjectNode().put("type", "keyword").put("normalizer", FOLDED))
             .set<ObjectNode>("text", textFields())
@@ -742,7 +754,29 @@ class OpenSearchIndex(
         const val BODY_STEMS = "body-stems"
 
         /** What OpenSearch says when a document's version is older than the one it has */
-        const val VERSION_CONFLICT = "version_conflict_engine_exception"
+        /**
+         * Keeps the document in its `doc` parameter, unless it's behind the one kept on a version
+         * both have, when it leaves it and the write is reported as a `noop`
+         */
+        const val KEEP_UNLESS_BEHIND = """
+            def kept = ctx._source.versions;
+            if (kept != null) {
+                for (def part : params.doc.versions.entrySet()) {
+                    if (kept.containsKey(part.getKey()) && part.getValue() < kept.get(part.getKey())) {
+                        ctx.op = 'none';
+                        return;
+                    }
+                }
+            }
+            ctx._source.clear();
+            ctx._source.putAll(params.doc);
+        """
+
+        /** What OpenSearch reports for a write that left the document as it was */
+        const val NOOP = "noop"
+
+        /** How many times OpenSearch tries a write again when another changed the document under it */
+        const val WRITE_RETRIES = 5
 
         // The mark that the index has been built from everything. An index built before documents had
         // groups has another, so it's built again.

@@ -12,6 +12,6 @@ package io.dfox.commerce.infrastructure.search.opensearch
  */
 data class OpenSearchConfig(
     val url: String,
-    val index: String = "commerce-products-2",
+    val index: String = "commerce-products-3",
     val records: String = "commerce-records-1"
 )

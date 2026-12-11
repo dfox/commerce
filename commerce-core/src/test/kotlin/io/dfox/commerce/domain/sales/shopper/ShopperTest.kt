@@ -2,10 +2,12 @@ package io.dfox.commerce.domain.sales.shopper
 
 import com.github.michaelbull.result.getError
 import com.github.michaelbull.result.unwrap
+import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Instant
 
 class ShopperTest {
@@ -34,6 +36,15 @@ class ShopperTest {
 
         assertEquals(listOf(false, true), listOf(newShopper(), signedIn).map { it.signedIn })
         assertEquals(true, signedIn.applyEvent(signedIn.changeCart(secondCart, changedAt).unwrap()).signedIn)
+    }
+
+    @Test
+    fun `an anonymous shopper is due once they've gone unchanged as long as a cart lasts, and a signed-in one never is`() {
+        val expiresAt = createdAt + Cart.EXPIRES_AFTER
+        val signedIn = Shopper.applyCreate(Shopper.create(shopperId, firstCart, createdAt, signedIn = true))
+
+        assertEquals(listOf(false, true), listOf(expiresAt - 1.nanoseconds, expiresAt).map { newShopper().isDueAt(it) })
+        assertEquals(false, signedIn.isDueAt(expiresAt))
     }
 
     @Test

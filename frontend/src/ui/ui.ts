@@ -27,7 +27,10 @@ export const LABEL = "flex flex-col gap-1 text-xs font-medium uppercase tracking
 /** A part of a panel, set off from the one above it by a line */
 export const PANEL = "flex flex-col gap-4 border-x-0 border-b-0 border-t border-solid border-line pt-6";
 
+/** How a small heading's text looks, for one that sets its own margins, such as a form's legend */
+export const HEADING_TEXT = "text-xs font-medium uppercase tracking-widest text-muted";
+
 /** A small heading, such as one over a panel or a table */
-export const HEADING = "m-0 text-xs font-medium uppercase tracking-widest text-muted";
+export const HEADING = `m-0 ${HEADING_TEXT}`;
 
 export const ACTIONS = "flex flex-wrap items-center gap-2";

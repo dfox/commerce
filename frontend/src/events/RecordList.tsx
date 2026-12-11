@@ -61,7 +61,7 @@ export function RecordList({ target, onError }: { target: RecordsTarget; onError
                   <td className={TD}>
                     <details>
                       <summary className="cursor-pointer text-muted">{t("records.showDetails")}</summary>
-                      <pre className="m-0 mt-2 max-w-[60ch] overflow-auto text-xs">{JSON.stringify(record.details, null, 2)}</pre>
+                      <pre className="mx-0 mb-0 mt-2 max-w-[60ch] overflow-auto text-xs">{JSON.stringify(record.details, null, 2)}</pre>
                     </details>
                   </td>
                 </tr>

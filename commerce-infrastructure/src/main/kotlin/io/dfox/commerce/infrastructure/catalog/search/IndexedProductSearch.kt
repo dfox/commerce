@@ -52,9 +52,10 @@ import kotlin.uuid.Uuid
  *
  * A family's products are a group in the index, which is how a listing stands for all of them, and
  * a product's document has its family's text as well as its own. So a family's events write its
- * products again, and a document's version is the product's and the family's together. Neither
- * ever goes down, so the later of two writes has the higher. Two writes can have the same one, from
- * a product and its family changing at once, and then either can be kept.
+ * products again, and a document carries the product's version and its family's apart. A product
+ * and its family changing at once are handled on their own, each reading a copy of the other that
+ * may be a moment behind. The index refuses whichever write is behind the other on either version,
+ * and the event is tried again once the copy has caught up, so the last write has both changes.
  *
  * Products are never deleted, so a rebuild writes each one over the index as it is, and leaves
  * nothing behind that should have gone. It reads the whole topic on the node it was asked of, but
@@ -199,8 +200,11 @@ class IndexedProductSearch(
                     // The family listed it before it joined, so this copy of the family is behind
                     Err(ProductFamilyCopyBehind(event.familyId))
                 }
+                else if (index.put(documentOf(product, family))) {
+                    Ok(Unit)
+                }
                 else {
-                    Ok(index.put(documentOf(product, family)))
+                    Err(SearchWriteBehind(setOf(product.id)))
                 }
             }
             .onErr { error -> serviceLog.recordError(error) }
@@ -210,10 +214,11 @@ class IndexedProductSearch(
         familyRepository.findById(event.familyId)
             ?.takeIf { family -> family.version >= event.sequenceNumber }
             .toResultOr { ProductFamilyCopyBehind(event.familyId) }
-            .map { family ->
+            .andThen { family ->
                 // A product that hasn't joined yet is written when it does
                 val products = productRepository.findByIds(family.products.map { it.productId }.toSet()).values.filter(family::has)
-                index.putAll(products.map { product -> documentOf(product, family) })
+                val refused = index.putAll(products.map { product -> documentOf(product, family) })
+                if (refused.isEmpty()) Ok(Unit) else Err(SearchWriteBehind(refused.map(::productIdOf).toSet()))
             }
             .onErr { error -> serviceLog.recordError(error) }
 
@@ -231,7 +236,8 @@ class IndexedProductSearch(
             throw IllegalStateException("Products created in ${products.name} have no copy: $missing")
         }
         val familiesById = familyRepository.findByIds(found.values.mapNotNull { it.familyId }.toSet())
-        index.putAll(found.values.map { product -> documentOf(product, product.familyId?.let { familiesById[it] }) })
+        // One that's refused is behind what a subscription wrote, which has the later change
+        val _ = index.putAll(found.values.map { product -> documentOf(product, product.familyId?.let { familiesById[it] }) })
         return found.size
     }
 
@@ -247,7 +253,9 @@ class IndexedProductSearch(
         val translations = listOfNotNull(product.translations, joined?.translations)
         return SearchDocument(
             id = product.id.toString(),
-            version = product.version.toLong() + (family?.version ?: 0),
+            // The family is named by its ID, so a product that moves isn't compared on its old one
+            versions = mapOf(PRODUCT_VERSION to product.version.toLong()) +
+                listOfNotNull(family?.let { "family:${it.id}" to it.version.toLong() }),
             keywords = listOf(product.sku.value),
             text = byLocale(translations) { it.name },
             body = byLocale(translations) { it.description },
@@ -331,6 +339,9 @@ class IndexedProductSearch(
 
         /** What comes between a name and what breaks a tie, which sorts below every character a name has */
         private const val TIE_SEPARATOR = "\u0001"
+
+        /** What a document names its product's version by */
+        private const val PRODUCT_VERSION = "product"
 
         /** How many products a rebuild loads at once */
         private const val BATCH_SIZE = 100

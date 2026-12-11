@@ -3,8 +3,10 @@ package io.dfox.commerce.infrastructure.messaging.kafka.sales.shopper
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import io.dfox.commerce.domain.Page
 import io.dfox.commerce.domain.sales.shopper.Shopper
 import io.dfox.commerce.domain.sales.shopper.ShopperAlreadyExists
+import io.dfox.commerce.domain.sales.shopper.ShopperCursor
 import io.dfox.commerce.domain.sales.shopper.ShopperEvent
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
@@ -13,7 +15,9 @@ import io.dfox.commerce.domain.sales.shopper.ShopperRepository
 import io.dfox.commerce.domain.sales.shopper.ShopperRepositoryError
 import io.dfox.commerce.domain.sales.shopper.ShopperVersionConflict
 import io.dfox.commerce.infrastructure.messaging.kafka.CommandReply
+import io.dfox.commerce.infrastructure.messaging.kafka.StateKeys
 import io.dfox.commerce.infrastructure.messaging.kafka.StreamsAggregates
+import kotlin.time.Instant
 
 /**
  * Shoppers saved through Kafka Streams: a save is a command, which the task that owns the shopper's
@@ -27,6 +31,15 @@ class StreamsShopperRepository(private val aggregates: StreamsAggregates) : Shop
 
     /** Reads the shopper from this node's copy */
     override suspend fun findShopper(id: ShopperId): Shopper? = aggregates.find(spec, id.toString())
+
+    /** Reads the anonymous shoppers' list from this node's copy, up to the first who isn't due */
+    override suspend fun findDue(at: Instant, after: ShopperCursor?, size: Int): Page<Shopper, ShopperCursor> {
+        // Just past the cursor's place, since a range includes both ends
+        val from = after?.let { cursor -> StateKeys.indexOf(ShopperSpec.placeOf(cursor.updatedAt, cursor.shopperId.toString())) + "\u0000" }
+            ?: ShopperSpec.first
+        val shoppers = aggregates.findBetween(spec, from, ShopperSpec.last, size + 1)
+        return Page.of(shoppers.asSequence().takeWhile { it.isDueAt(at) }, size, ShopperCursor::of)
+    }
 
     /** Proposes the event as a command, which the task that owns the shopper's partition checks and saves */
     override suspend fun save(event: ShopperEvent): Result<Unit, ShopperRepositoryError> =

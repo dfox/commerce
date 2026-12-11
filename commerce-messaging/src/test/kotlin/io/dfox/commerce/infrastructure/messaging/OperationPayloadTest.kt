@@ -147,6 +147,7 @@ import io.dfox.commerce.service.payments.RefundServiceError
 import io.dfox.commerce.service.sales.cart.CartServiceError
 import io.dfox.commerce.service.sales.cart.CartServiceEvent
 import io.dfox.commerce.service.sales.cart.CartsExpired
+import io.dfox.commerce.service.sales.cart.ShoppersLeft
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceError
 import io.dfox.commerce.service.sales.checkout.CheckoutServiceEvent
 import io.dfox.commerce.service.sales.checkout.CheckoutsExpired
@@ -474,7 +475,7 @@ class OperationPayloadTest {
 
     @Test
     fun `every service's events are written with what they say`() {
-        assertWritten(CartServiceEvent::class, listOf(CartsExpired(at, expired = 2)))
+        assertWritten(CartServiceEvent::class, listOf(CartsExpired(at, expired = 2), ShoppersLeft(at, left = 1)))
         assertWritten(CheckoutServiceEvent::class, listOf(CheckoutsExpired(at, expired = 2), CompletionsRecovered(at, completed = 1, abandoned = 1)))
         assertWritten(AdminServiceEvent::class, listOf(SalesRebuilt(at, orders = 3), SearchRebuilt(at, products = 40)))
         assertWritten(DeadLetterServiceEvent::class, listOf(DeadLettersReplayed(at, "inventory-from-sales", ReplayRunView(replayed = 1, failed = 0, skipped = 0))))

@@ -50,7 +50,7 @@ fun RecordView.toApi(): Record =
         level,
         writtenAt,
         correlationId,
-        actor?.toApi(),
+        actor = actor?.toApi(),
         via,
         details
     )

@@ -29,4 +29,4 @@ data class RecordedEvent(
  * @return its [RecordedEvent]
  */
 fun <E : Any> Recorded<E>.toApi(mapping: (E) -> Event): RecordedEvent =
-    RecordedEvent(mapping(event), correlationId, actor?.toApi(), via)
+    RecordedEvent(event = mapping(event), correlationId, actor = actor?.toApi(), via)

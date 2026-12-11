@@ -6,8 +6,10 @@ import java.util.Locale
  * What an index keeps of one thing, such as a product.
  *
  * @property id the thing's ID, which breaks a tie between documents with the same sort key
- * @property version increases with each change to it, such as the product's sequence number, so
- * the index can tell which is later
+ * @property versions the version of each thing it's made from, by name, such as a product's and its
+ * family's, each of which only goes up, so the index can tell whether it's behind what it has. A
+ * name stands for one thing, so a product's family is named by its ID, and a document made with
+ * another family isn't compared on it
  * @property keywords what's matched as a whole, such as a SKU
  * @property text what's matched word by word, such as a name, in each language it's written in, so
  * the index can read each by its language's rules
@@ -23,7 +25,7 @@ import java.util.Locale
  */
 data class SearchDocument(
     val id: String,
-    val version: Long,
+    val versions: Map<String, Long>,
     val keywords: List<String>,
     val text: Map<Locale, List<String>>,
     val sortKeys: Map<String, String>,

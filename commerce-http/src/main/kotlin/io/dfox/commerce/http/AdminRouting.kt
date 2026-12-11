@@ -426,7 +426,6 @@ fun Route.adminRoutes(
         }
     }
 
-    // Any entity's events, newest first, and the entity as it was at each of them
     route("/admin/showcases/{name}/products") {
         post {
             val product = call.receive<AddShowcaseProduct>()
@@ -468,6 +467,7 @@ fun Route.adminRoutes(
         call.respond(recordService.findByActor(actor, call.after(::recordCursor)).toApi(RecordCursor::toApi) { it.toApi() })
     }
 
+    // Any entity's events, newest first, and the entity as it was at each of them
     route("/admin/entities/{kind}/{id}") {
         get("/events") {
             val entity = call.entityRef()

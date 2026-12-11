@@ -61,7 +61,8 @@ internal object CheckoutSpec {
         apply = { current, event ->
             if (event is CheckoutStarted) {
                 Checkout.applyStarted(event)
-            } else {
+            }
+            else {
                 checkNotNull(current) { "${event.checkoutId} was changed before it was started" }.applyEvent(event)
             }
         },

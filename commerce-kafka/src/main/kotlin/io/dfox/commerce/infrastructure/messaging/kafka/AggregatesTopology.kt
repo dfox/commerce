@@ -179,7 +179,7 @@ internal object AggregatesTopology {
         spec: AggregateSpec<*, *>,
         storeOf: (String) -> KeyValueBytesStoreSupplier,
         processor: () -> Processor<String, ByteArray, String, ByteArray>
-    ) = addCommands(builder, prefix, spec.name, listOf(aggregatesStore(spec.name)), storeOf, processor)
+    ) = addCommands(builder, prefix, name = spec.name, stores = listOf(aggregatesStore(spec.name)), storeOf, processor)
 
     /**
      * Checks each event a save proposes against its aggregate, saves the ones that follow on, and
@@ -272,7 +272,7 @@ internal object AggregatesTopology {
          * @param reply the reply
          */
         protected fun reply(record: Record<String, ByteArray>, reply: CommandReply): Unit =
-            write(record, repliesTopic(prefix), requestOf(record, spec.name), reply.encoded().toByteArray())
+            write(record, topic = repliesTopic(prefix), key = requestOf(record, spec.name), value = reply.encoded().toByteArray())
 
         /**
          * Saves an event, unless the domain refuses it, from what the task holds, or the aggregate
@@ -315,7 +315,7 @@ internal object AggregatesTopology {
         private fun <I : Any> publish(record: Record<String, ByteArray>, publication: Publication<E, I>, event: E) {
             val told = publication.translate(event) ?: return
             val avro = publication.mapping.toAvro(told)
-            write(record, prefix + publication.topic, publication.keyOf(told), AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
+            write(record, topic = prefix + publication.topic, key = publication.keyOf(told), value = AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
         }
 
         /**
@@ -325,15 +325,15 @@ internal object AggregatesTopology {
         private fun remove(record: Record<String, ByteArray>, key: String, avro: SpecificRecord, event: E, before: S) {
             aggregates.delete(key)
             aggregates.put(StateKeys.removedOf(key), spec.sequenceNumberOf(event).toString().toByteArray())
-            write(record, prefix + spec.name, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
+            write(record, topic = prefix + spec.name, key, value = AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
             val stateTopic = stateTopic(prefix, spec.name)
             count(record, before, null)
-            write(record, stateTopic, StateKeys.aggregateOf(key), null)
-            spec.indexesOf(before).forEach { place -> write(record, stateTopic, StateKeys.indexOf(place), null) }
+            write(record, topic = stateTopic, key = StateKeys.aggregateOf(key), value = null)
+            spec.indexesOf(before).forEach { place -> write(record, topic = stateTopic, key = StateKeys.indexOf(place), value = null) }
             if (spec.keepsHistory) {
                 (0..spec.versionOf(before)).forEach { sequenceNumber ->
-                    write(record, stateTopic, StateKeys.versionOf(key, sequenceNumber), null)
-                    write(record, stateTopic, StateKeys.eventOf(key, sequenceNumber), null)
+                    write(record, topic = stateTopic, key = StateKeys.versionOf(key, sequenceNumber), value = null)
+                    write(record, topic = stateTopic, key = StateKeys.eventOf(key, sequenceNumber), value = null)
                 }
             }
         }
@@ -345,20 +345,20 @@ internal object AggregatesTopology {
         private fun save(record: Record<String, ByteArray>, key: String, avro: SpecificRecord, event: E, before: S?, after: S) {
             val state = spec.state.encode(after)
             aggregates.put(key, state)
-            write(record, prefix + spec.name, key, AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
+            write(record, topic = prefix + spec.name, key, value = AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
             val stateTopic = stateTopic(prefix, spec.name)
             count(record, before, after)
-            write(record, stateTopic, StateKeys.aggregateOf(key), state)
+            write(record, topic = stateTopic, key = StateKeys.aggregateOf(key), value = state)
             if (spec.keepsHistory) {
                 val sequenceNumber = spec.sequenceNumberOf(event)
-                write(record, stateTopic, StateKeys.versionOf(key, sequenceNumber), state)
-                write(record, stateTopic, StateKeys.eventOf(key, sequenceNumber), AvroCodec.encodeValue(avro))
+                write(record, topic = stateTopic, key = StateKeys.versionOf(key, sequenceNumber), value = state)
+                write(record, topic = stateTopic, key = StateKeys.eventOf(key, sequenceNumber), value = AvroCodec.encodeValue(avro))
             }
             val places = spec.indexesOf(after)
             before?.let(spec.indexesOf).orEmpty().filterNot { it in places }.forEach { place ->
-                write(record, stateTopic, StateKeys.indexOf(place), null)
+                write(record, topic = stateTopic, key = StateKeys.indexOf(place), value = null)
             }
-            places.forEach { place -> write(record, stateTopic, StateKeys.indexOf(place), key.toByteArray()) }
+            places.forEach { place -> write(record, topic = stateTopic, key = StateKeys.indexOf(place), value = key.toByteArray()) }
         }
 
         /**
@@ -375,7 +375,7 @@ internal object AggregatesTopology {
                     val counted = (aggregates.get(key)?.let { String(it).toInt() } ?: 0) + change
                     val value = counted.takeIf { it > 0 }?.toString()?.toByteArray()
                     if (value == null) aggregates.delete(key) else aggregates.put(key, value)
-                    write(record, stateTopic(prefix, spec.name), key, value)
+                    write(record, topic = stateTopic(prefix, spec.name), key, value)
                 }
             }
         }

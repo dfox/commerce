@@ -225,14 +225,19 @@ class Dependencies(
 
     /** Families of products */
     val productFamilyService = ProductFamilyService(
-        productFamilyRepository,
-        productRepository,
-        attributeRepository,
-        serviceLog("product-family")
+        familyRepository = productFamilyRepository,
+        productRepository = productRepository,
+        attributeRepository = attributeRepository,
+        serviceLog = serviceLog("product-family")
     )
 
     /** Showcases, such as the home page's */
-    val showcaseService = ShowcaseService(showcaseRepository, productRepository, inventory, serviceLog("showcase"))
+    val showcaseService = ShowcaseService(
+        showcaseRepository = showcaseRepository,
+        productRepository = productRepository,
+        inventory = inventory,
+        serviceLog = serviceLog("showcase")
+    )
 
     /** Any entity's log, and the entity at each version in it, for the admin page */
     val entityHistoryService = EntityHistoryService(

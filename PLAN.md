@@ -37,29 +37,6 @@ Statuses were first given when this file was made from the README's list of gaps
 
 ## In progress
 
-### The second code reviews' findings
-
-**In progress** · Several areas
-
-The code reviews of 2026-12-10 of messaging, Avro, the infrastructure and the smaller modules found the items below, which are being fixed in this order: first what's most likely to happen and does most harm, such as a product listing that fails until a restart, with the two small fixes to the record index's own fixes of the same day, then what stalls work only on a rare input, then wrong answers, then what can't happen in the app yet, then the load test and the conventions. #175 is low because refunds come from an order, in its one currency, and other currencies are out of scope (#6). Each item's own entry says what happens and how to fix it. Tick an item off here, and delete its entry, once it's fixed. The reviews also found #92 and #98 again, which stay as they are.
-
-- [x] #174 A product index or photo bucket that its server loses isn't made again until the node restarts
-- [x] #165 The index of records skips its wait after a batch that filled no partition
-- [x] #166 The index of records takes any answer but 200 to mean it's missing
-- [x] #167 A record OpenSearch refuses stops its log being indexed
-- [x] #169 A message that can't be written as JSON fails the call that reports it
-- [x] #168 A type header in the wrong case can stop a consumer for good
-- [x] #177 Paging the product search breaks on a document with no key for its sort
-- [x] #170 A record with no time is given a new one each time it's indexed
-- [x] #173 Some decoding throws where it promises an error
-- [x] #175 The stand-in processor takes a refund in another currency
-- [x] #176 The load test counts an answer it can't read twice, as no answer
-- [x] #179 The load test counts fetching an admin's token as the shop's time
-- [x] #178 The load test takes an infinite rate or pause
-- [x] #171 `commerce-messaging` exposes Jackson but doesn't declare it with `api`
-- [x] #172 Calls in messaging, Avro, search, payments and the load test with more than 3 arguments don't name them
-- [x] #180 `commerce-seed` has a logging dependency it doesn't use
-
 ## Planned and proposed
 
 ### #116. Tests in a real browser
@@ -128,21 +105,7 @@ If it's built, `IndexedRecords`, the OpenSearch record index and its build would
 
 ### Carts and shoppers
 
-#### #117. A shopper whose leaving fails stays for good
-
-**Open** · Sales
-
-When the sweep expires a cart, its anonymous shopper leaves in a second save, as [Shoppers leave](docs/design/domain.md#shoppers-leave) explains, and so does an anonymous shopper whose cart moved when they signed in. If that save fails, it's reported and left, and if the node stops between the two saves, it isn't even reported. Either way the cart is gone, so nothing will ever try again, and that shopper stays in every node's copy for good. It's one shopper per failure, so it only matters if failures are common.
-
-A direction: the sweep could also read shoppers whose cart is gone, which needs shoppers listed by when they last changed, as carts are. Or the cart's expiry could be published, with its owner, for a subscription to have the shopper leave, which retries until it's done.
-
 ### Seeding
-
-#### #92. A product drawn again keeps its earlier generated image
-
-**To confirm** · Seed
-
-Seeding removes a product's placeholder once its generated image is added, since the placeholder's ID comes from the SKU alone. An earlier generated image's ID comes from bytes that are gone once the image is drawn again, so the seed can't tell it from a photo an admin added, and the product keeps both. Removing it would need the seed to remember which photos it added, such as in a note on the product or a file beside the images. See [Domain](docs/design/domain.md).
 
 ### Catalog
 
@@ -236,12 +199,6 @@ The repositories aren't written against a port. They're in `commerce-kafka`, sin
 
 **Decisions.** *2026-11-13: keep the ports when the in-memory implementations were dropped (#58), so infrastructure still sees only them, and a test fake can wrap a real one.* *2026-11-15: keep them, rather than having the repositories use Kafka directly.* *2026-11-16: move the repositories into `commerce-kafka`, saving through Kafka Streams, which the log's port can't describe.*
 
-#### #98. A product and its family changing at once can leave an old document in the search
-
-**Open** · Search
-
-A product's document holds its family's name too, and its version is the product's and the family's added together. If both change at once, and the nodes handling the two events each have a copy that's behind on the other, they write two different documents with the same version, and the last one written stays. The product is then found or ordered by its old text, or its family's, until either changes again or the search is rebuilt. What's shown is always right, since it's loaded from the catalog. Fixing it would need the index to keep both versions and refuse a document that's behind on either, with the refused write tried again. See [Product search](docs/design/search.md#listing-a-family-once).
-
 #### #15. A search index ahead of its topics isn't noticed
 
 **Accepted** · Infrastructure
@@ -333,12 +290,6 @@ Losing it mustn't fail a request, so `TopicServiceLog` catches the failure. This
 **Accepted** · HTTP
 
 A malformed ID or body gets its 400 before any service runs. Ktor logs its own errors.
-
-#### #164. Closing a log can hang on a group consumer's close
-
-**Open** · Messaging
-
-On 2026-12-10, a run of the integrated suite hung for two hours in `ServerTest`'s `closeServers`. Inside `KafkaEventLog.close`, a group `Consumer.close` was waiting in `runBlocking(dispatcher)` for its block to run on the consumer's dispatcher, which is `Dispatchers.IO` limited to one thread. In a thread dump, no thread was in the consumer and every IO worker was idle, so the block was never run. Nothing stops this wait, so the process can't stop. It didn't happen again on the next run, and the cause isn't known. A coroutine dump the next time it happens would show what the dispatcher thinks it's running. Separately from the cause, a time limit on the close, as `closeReader` has, would let the process stop anyway.
 
 ### Performance and cluster
 
@@ -463,60 +414,6 @@ The shop's list, the cart and the admin's product list show each product's photo
 The cart and availability only refresh after the user's own actions or on page load, although the SSE stream carries what's needed. Notices pushed to shoppers are out of scope (#5). Whether reloading what's on the page, when an event about it arrives, counts as one is for the user to say.
 
 ### Code conventions
-
-#### #126. Some calls with more than 3 arguments don't name them
-
-**Open** · Sales, back office
-
-The code style says a call with more than 3 arguments names each one, except a same-named variable. Some recent calls don't: `Shopper.create` in `CartService` (twice), `giveCart` and `receiveCart` there, the `Shopper` constructor in `Shopper.create` and `applyEvent`, and the `Recorded` constructor in `Recorded.kt`.
-
-#### #127. `Cart` puts `else` on the brace's line
-
-**Open** · Sales
-
-Domain code puts `else` on its own line after the closing brace, but `applyCartItemQuantityUpdated` and `applyCartItemProductVersionChanged` in `Cart.kt` write `} else {`.
-
-#### #135. `RecordJson` shares its file with `JsonMessages`
-
-**Open** · Messaging
-
-The code style gives each public top-level type a file of its own, named after it, but `RecordJson` is in `JsonMessages.kt`.
-
-#### #136. More calls with more than 3 arguments don't name them
-
-**Open** · Messaging, back office
-
-As in #126: `Recorded` in `LogRecord.kt`, and in the tests, `LogRecord` in `IndexedRecordsTest`, `IndexedRecords` in its `records` helper, and `JsonMessages.operation` in `JsonMessagesTest`.
-
-#### #143. Calls in the API and the app with more than 3 arguments don't name them
-
-**Open** · API, app
-
-As in #126: `RecordedEvent` in `RecordedEvent.kt`, `Record` in `Record.kt`, the product family's and the showcase's services in `Dependencies.kt`, and `PeriodicJob` for seeding in `main.kt`.
-
-#### #144. A comment in `AdminRouting` sits above the wrong route
-
-**Open** · API
-
-"Any entity's events, newest first, and the entity as it was at each of them" is above the `/admin/showcases/{name}/products` routes, but it describes `/admin/entities/{kind}/{id}`, further down.
-
-#### #152. The aggregates' specs put `else` on the brace's line
-
-**Open** · Kafka
-
-As in #127, in `ProductSpec`, `AttributeSpec`, `ProductFamilySpec`, `ShowcaseSpec`, `CheckoutSpec`, `OrderSpec` and `ReservationSpec` (twice).
-
-#### #153. Calls in the topologies with more than 3 arguments don't name them
-
-**Open** · Kafka
-
-As in #126: the `write` calls in `PaymentCallsTopology` and in `AggregatesTopology`'s remove and save, and `addCommands` in `AggregatesTopology.add`.
-
-#### #162. Some elements have two Tailwind classes for the same property
-
-**Open** · Frontend
-
-The frontend's rule is never to give an element two classes that set the same property, since which wins doesn't follow the order they're written. The changes notice in `CartItems` and `NewerVersionNotice` use `border-x-0 border-y-0 border-l-2`. `HEADING` has `m-0`, and legends add `mb-3` to it in `AddVariant`, `AttributeFields`, `FamilyText` and `AttributePicker`. `CartPage`, `ShowMore` and `RecordList` write `m-0` with a margin for one side.
 
 ### Build
 

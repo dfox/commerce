@@ -10,6 +10,7 @@ import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.EventLogContract
 import io.dfox.commerce.infrastructure.messaging.TestMessage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
@@ -31,6 +32,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlin.concurrent.thread
@@ -143,6 +145,22 @@ class KafkaEventLogTest : EventLogContract() {
         withTimeout(10.seconds) { closed.await() }
 
         assertEquals(keys.sorted(), read.sorted())
+    }
+
+    @Test
+    fun `closing a log while its group waits in a long poll doesn't wait for the poll`() = runBlocking {
+        val log = log(topicName)
+        val consumer = log.consumer("group-${Uuid.random()}")
+        // A poll with nothing to read holds the consumer's thread for as long as it was asked to wait
+        val polling = async(Dispatchers.IO) { runCatching { consumer.poll(max = 10, wait = 10.minutes) } }
+        delay(500.milliseconds)
+
+        val closed = CompletableDeferred<Unit>()
+        val _ = thread { log.close(); closed.complete(Unit) }
+        withTimeout(30.seconds) { closed.await() }
+
+        // Woken, so it ends rather than waiting out its ten minutes
+        val _ = withTimeout(30.seconds) { polling.await() }
     }
 
     @Test

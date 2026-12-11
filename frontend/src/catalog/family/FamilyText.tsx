@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { LANGUAGES } from "../../i18n";
-import { ACTIONS, HEADING, INPUT, LABEL } from "../../ui/ui";
+import { ACTIONS, HEADING_TEXT, INPUT, LABEL } from "../../ui/ui";
 import type { AdminFamily } from "./types";
 import { updateFamilyText } from "./adminFamilyApi";
 import type { RunAction } from "../../useAction";
@@ -21,7 +21,7 @@ export function FamilyText({ family, disabled, run }: { family: AdminFamily; dis
 
   return (
     <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
-      <legend className={`${HEADING} mb-3 p-0`}>{t("admin.familyText")}</legend>
+      <legend className={`${HEADING_TEXT} mb-3 p-0`}>{t("admin.familyText")}</legend>
       {Object.entries(texts).map(([code, text]) => (
         <div key={code} className="flex flex-col gap-3">
           <label className={LABEL}>

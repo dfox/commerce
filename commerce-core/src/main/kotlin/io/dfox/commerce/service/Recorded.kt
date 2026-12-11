@@ -21,5 +21,5 @@ data class Recorded<out E : Any>(val event: E, val correlationId: Uuid?, val act
      * @param transform makes the new event from the old
      * @return the new event, with the same correlation ID, actor and via
      */
-    fun <T : Any> map(transform: (E) -> T): Recorded<T> = Recorded(transform(event), correlationId, actor, via)
+    fun <T : Any> map(transform: (E) -> T): Recorded<T> = Recorded(event = transform(event), correlationId, actor, via)
 }

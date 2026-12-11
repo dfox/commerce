@@ -22,7 +22,8 @@ internal object ProductFamilySpec {
         apply = { current, event ->
             if (event is ProductFamilyCreated) {
                 ProductFamily.applyCreate(event)
-            } else {
+            }
+            else {
                 checkNotNull(current) { "${event.familyId} was changed before it was created" }.applyEvent(event)
             }
         }

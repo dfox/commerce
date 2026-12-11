@@ -156,15 +156,6 @@ object JsonMessages {
         )
 }
 
-/**
- * A record as [JsonMessages] writes it for people to read.
- *
- * @property type what kind of message it holds, such as "CartItemAdded"
- * @property level how a log treats it, such as "WARN"
- * @property json its envelope, as JSON
- */
-data class RecordJson(val type: String, val level: String, val json: String)
-
 /** A record as a person needs to find it: where it is, and its event or why it couldn't be read */
 private object LogRecordSerializer : JsonSerializer<LogRecord<*>>() {
     override fun serialize(value: LogRecord<*>, generator: JsonGenerator, provider: SerializerProvider) {

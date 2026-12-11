@@ -34,11 +34,11 @@ class OpenSearchIndexTest : SearchIndexContract() {
     fun `an index made again finds what was put and keeps its versions`() = runBlocking {
         val name = "test-${Uuid.random()}"
         val first = openSearch(setOf(BY_NAME, BY_PRICE), name)
-        first.put(SearchDocument("1", version = 2, emptyList(), mapOf(Locale.ENGLISH to listOf("Floor lamp")), mapOf(BY_NAME to "a", BY_PRICE to "a")))
+        val _ = first.put(SearchDocument("1", versions = mapOf("product" to 2L), emptyList(), mapOf(Locale.ENGLISH to listOf("Floor lamp")), mapOf(BY_NAME to "a", BY_PRICE to "a")))
 
         // As after a restart, with the index already there
         val again = openSearch(setOf(BY_NAME, BY_PRICE), name)
-        again.put(SearchDocument("1", version = 1, emptyList(), mapOf(Locale.ENGLISH to listOf("Desk lamp")), mapOf(BY_NAME to "a", BY_PRICE to "a")))
+        val _ = again.put(SearchDocument("1", versions = mapOf("product" to 1L), emptyList(), mapOf(Locale.ENGLISH to listOf("Desk lamp")), mapOf(BY_NAME to "a", BY_PRICE to "a")))
         again.refresh()
 
         assertEquals(listOf("1"), again.find("floor", BY_NAME, after = null, limit = 10).ids)
@@ -49,12 +49,12 @@ class OpenSearchIndexTest : SearchIndexContract() {
     fun `an index that's there gains a new order when a server starts using it, and isn't built any more`() = runBlocking {
         val name = "test-${Uuid.random()}"
         val first = openSearch(setOf(BY_NAME), name)
-        first.put(lamp("1", mapOf(BY_NAME to "a")))
+        val _ = first.put(lamp("1", mapOf(BY_NAME to "a")))
         first.markBuilt()
 
         // As after a deploy that adds an order, with the index already there
         val again = openSearch(setOf(BY_NAME, BY_PRICE), name)
-        again.put(lamp("2", mapOf(BY_NAME to "b", BY_PRICE to "a")))
+        val _ = again.put(lamp("2", mapOf(BY_NAME to "b", BY_PRICE to "a")))
         again.refresh()
 
         assertEquals(listOf("2", "1"), again.find("", BY_PRICE, after = null, limit = 10).ids)
@@ -74,12 +74,12 @@ class OpenSearchIndexTest : SearchIndexContract() {
     fun `an index that OpenSearch loses is made again with its own mapping, and isn't built`() = runBlocking {
         val name = "test-${Uuid.random()}"
         val index = openSearch(setOf(BY_NAME, BY_PRICE), name)
-        index.put(lamp("1", mapOf(BY_NAME to "a", BY_PRICE to "a")))
+        val _ = index.put(lamp("1", mapOf(BY_NAME to "a", BY_PRICE to "a")))
         index.markBuilt()
 
         // As when OpenSearch restarts without its storage while the server runs
         assertEquals(200, sendToOpenSearch("DELETE", "/$name").statusCode())
-        index.put(lamp("2", mapOf(BY_NAME to "b", BY_PRICE to "b")))
+        val _ = index.put(lamp("2", mapOf(BY_NAME to "b", BY_PRICE to "b")))
         index.refresh()
 
         // A guessed mapping would make the sort keys text, which can't be sorted on, so finding would fail
@@ -90,10 +90,10 @@ class OpenSearchIndexTest : SearchIndexContract() {
     @Test
     fun `sort keys can hold characters below a space`() = runBlocking {
         val index = index(setOf(BY_NAME, BY_PRICE))
-        index.putAll(
+        val _ = index.putAll(
             listOf(
-                SearchDocument("1", version = 0, emptyList(), emptyMap(), mapOf(BY_NAME to "lamp shade\u0001B", BY_PRICE to "1")),
-                SearchDocument("2", version = 0, emptyList(), emptyMap(), mapOf(BY_NAME to "lamp\u0001A", BY_PRICE to "2"))
+                SearchDocument("1", versions = mapOf("product" to 0L), emptyList(), emptyMap(), mapOf(BY_NAME to "lamp shade\u0001B", BY_PRICE to "1")),
+                SearchDocument("2", versions = mapOf("product" to 0L), emptyList(), emptyMap(), mapOf(BY_NAME to "lamp\u0001A", BY_PRICE to "2"))
             )
         )
         index.refresh()
@@ -104,7 +104,7 @@ class OpenSearchIndexTest : SearchIndexContract() {
     @Test
     fun `text in a language the index does not know is matched by the start of its words alone`() = runBlocking {
         val index = index(setOf(BY_NAME, BY_PRICE))
-        index.put(SearchDocument("1", version = 0, emptyList(), mapOf(Locale.FRENCH to listOf("Lampe de bureau")), mapOf(BY_NAME to "a", BY_PRICE to "a")))
+        val _ = index.put(SearchDocument("1", versions = mapOf("product" to 0L), emptyList(), mapOf(Locale.FRENCH to listOf("Lampe de bureau")), mapOf(BY_NAME to "a", BY_PRICE to "a")))
         index.refresh()
 
         assertEquals(listOf("1"), index.find("bur", BY_NAME, after = null, limit = 10).ids)
@@ -119,7 +119,7 @@ class OpenSearchIndexTest : SearchIndexContract() {
         val tooLong = "a".repeat(40_000)
 
         val error = assertFailsWith<IllegalStateException> {
-            index.put(SearchDocument("1", version = 0, emptyList(), emptyMap(), mapOf(BY_NAME to tooLong, BY_PRICE to "a")))
+            val _ = index.put(SearchDocument("1", versions = mapOf("product" to 0L), emptyList(), emptyMap(), mapOf(BY_NAME to tooLong, BY_PRICE to "a")))
         }
 
         assertTrue(error.message.orEmpty().startsWith("OpenSearch refused documents"), error.message)
@@ -185,7 +185,7 @@ class OpenSearchIndexTest : SearchIndexContract() {
 
     /** A document named "Floor lamp", with [sortKeys] */
     private fun lamp(id: String, sortKeys: Map<String, String>) =
-        SearchDocument(id = id, version = 0, keywords = emptyList(), text = mapOf(Locale.ENGLISH to listOf("Floor lamp")), sortKeys = sortKeys)
+        SearchDocument(id = id, versions = mapOf("product" to 0L), keywords = emptyList(), text = mapOf(Locale.ENGLISH to listOf("Floor lamp")), sortKeys = sortKeys)
 
     /** Sends a request to OpenSearch behind the index's back */
     private fun sendToOpenSearch(method: String, path: String): HttpResponse<String> =

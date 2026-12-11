@@ -26,7 +26,8 @@ internal object AttributeSpec {
         apply = { current, event ->
             if (event is AttributeCreated) {
                 Attribute.Companion.applyCreate(event)
-            } else {
+            }
+            else {
                 checkNotNull(current) { "${event.attributeId} was changed before it was created" }.applyEvent(event)
             }
         },

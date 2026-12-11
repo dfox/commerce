@@ -126,7 +126,7 @@ internal object PaymentCallsTopology {
      * @param stores makes each store
      */
     fun add(builder: StreamsBuilder, prefix: String, rules: FakeProcessorRules, clock: () -> Instant, stores: (String) -> KeyValueBytesStoreSupplier): Unit =
-        AggregatesTopology.addCommands(builder, prefix, name, listOf(recordsStore(name)), stores) { Answer(prefix, rules, clock) }
+        AggregatesTopology.addCommands(builder, prefix, name, stores = listOf(recordsStore(name)), storeOf = stores) { Answer(prefix, rules, clock) }
 
     /** Answers each call, saving the webhook it sends, if it's new, and replies with the answer */
     private class Answer(
@@ -165,13 +165,13 @@ internal object PaymentCallsTopology {
                 save(record, webhook.event)
             }
             val reply = CommandReply.Answered(FakeProcessorRules.Companion.answerOf(webhook.event))
-            write(record, AggregatesTopology.repliesTopic(prefix), AggregatesTopology.requestOf(record, name), reply.encoded().toByteArray())
+            write(record, topic = AggregatesTopology.repliesTopic(prefix), key = AggregatesTopology.requestOf(record, name), value = reply.encoded().toByteArray())
         }
 
         /** Sends [webhook], and keeps what it changes in the task's store and the state topic */
         private fun save(record: Record<String, ByteArray>, webhook: PaymentEvent) {
             val avro = PaymentWebhookAvro.toAvro(webhook)
-            write(record, prefix + name, TopicSpecs.paymentWebhooks.key(webhook), AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
+            write(record, topic = prefix + name, key = TopicSpecs.paymentWebhooks.key(webhook), value = AvroCodec.encode(avro), TYPE_HEADER to AvroCodec.typeOf(avro))
             val bytes = encode(webhook)
             keep(latestOf(TopicSpecs.paymentWebhooks.key(webhook)), bytes)
             keep(answerOf(webhook.idempotencyKey), bytes)
@@ -220,7 +220,7 @@ internal object PaymentCallsTopology {
 
         /** Writes [value] under [key] to the state topic, for every node's reads, or deletes it there if it's null */
         private fun share(record: Record<String, ByteArray>, key: String, value: ByteArray?) =
-            write(record, AggregatesTopology.stateTopic(prefix, name), key, value)
+            write(record, topic = AggregatesTopology.stateTopic(prefix, name), key, value)
 
         /** Writes [value] under [key] to [topic], or deletes [key] there if it's null */
         private fun write(record: Record<String, ByteArray>, topic: String, key: String, value: ByteArray?, vararg headers: Pair<String, String>) =

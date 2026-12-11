@@ -92,7 +92,7 @@ export function CartItems({
               {t("cart.updated", { date: new Date(item.updatedAt).toLocaleString(i18n.language) })}
             </p>
             {item.changes.length > 0 && (
-              <div className="mt-3 flex flex-col items-start gap-2 border-x-0 border-y-0 border-l-2 border-solid border-accent bg-surface p-4 text-sm">
+              <div className="mt-3 flex flex-col items-start gap-2 border-y-0 border-r-0 border-l-2 border-solid border-accent bg-surface p-4 text-sm">
                 <p id={`changes-${item.productId}`} className="m-0">{t("cart.changes.title")}</p>
                 <ul aria-labelledby={`changes-${item.productId}`} className="m-0 list-disc pl-5">
                   {item.changes.map((change) => (

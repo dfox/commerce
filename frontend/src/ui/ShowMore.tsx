@@ -24,7 +24,7 @@ export function ShowMore<T>({ list, label }: { list: PagedList<T>; label: string
   }
   if (atEnd) {
     return asked ? (
-      <p ref={endRef} className="m-0 mt-6 text-center text-sm text-muted" tabIndex={-1} role="status">
+      <p ref={endRef} className="mx-0 mb-0 mt-6 text-center text-sm text-muted" tabIndex={-1} role="status">
         {t("paging.allShown")}
       </p>
     ) : null;

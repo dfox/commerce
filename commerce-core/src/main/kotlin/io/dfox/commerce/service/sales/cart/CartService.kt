@@ -15,6 +15,7 @@ import io.dfox.commerce.domain.sales.checkout.CheckoutRepository
 import io.dfox.commerce.domain.sales.shopper.NotTheirCart
 import io.dfox.commerce.domain.sales.shopper.SameCart
 import io.dfox.commerce.domain.sales.shopper.Shopper
+import io.dfox.commerce.domain.sales.shopper.ShopperCursor
 import io.dfox.commerce.domain.sales.shopper.ShopperId
 import io.dfox.commerce.domain.sales.shopper.ShopperNotFound
 import io.dfox.commerce.domain.sales.shopper.ShopperRemoved
@@ -232,7 +233,7 @@ class CartService(
     private suspend fun startCart(shopperId: ShopperId, signedIn: Boolean): Result<Cart, CartServiceError> {
         val at = clock()
         val created = Cart.create(CartId.random(), shopperId, at)
-        return giveCart(shopperId, created.id, signedIn, at)
+        return giveCart(shopperId, cartId = created.id, signedIn, at)
             .andThen { cartRepository.save(created).mapError(::CartRefused) }
             .map { Cart.applyCreate(created) }
     }
@@ -242,7 +243,7 @@ class CartService(
      * was found but isn't there to save to has left since, so they're refused as one who had left.
      */
     private suspend fun giveCart(shopperId: ShopperId, cartId: CartId, signedIn: Boolean, at: Instant): Result<Unit, CartServiceError> =
-        (shopperRepository.findShopper(shopperId)?.changeCart(cartId, at) ?: Ok(Shopper.create(shopperId, cartId, at, signedIn)))
+        (shopperRepository.findShopper(shopperId)?.changeCart(cartId, at) ?: Ok(Shopper.create(id = shopperId, cartId, createdAt = at, signedIn)))
             .andThen { event -> shopperRepository.save(event) }
             .mapError { error -> if (error is ShopperNotFound) ShopperRemoved(shopperId) else error }
             .mapError(::ShopperRefused)
@@ -299,8 +300,8 @@ class CartService(
         return releaseEndedCheckout(cart, cartRepository, checkoutRepository, inventory, at)
             .mapError(::CartRefused)
             .andThen { released -> changeOwner(released, to, at).map { released.checkoutId != null } }
-            .andThen { held -> receiveCart(to, cart.id, held, at) }
-            .onOk { leave(from, cart.id, at) }
+            .andThen { held -> receiveCart(shopperId = to, cartId = cart.id, held, at) }
+            .onOk { val _ = leave(from, cart.id, at) }
             .publishError()
     }
 
@@ -316,7 +317,7 @@ class CartService(
         val shopper = shopperRepository.findShopper(shopperId)
         val theirs = shopper?.let { findOwned(it.cartId, shopperId) }
         val event = when {
-            shopper == null -> Ok(Shopper.create(shopperId, cartId, at, signedIn = true))
+            shopper == null -> Ok(Shopper.create(id = shopperId, cartId, createdAt = at, signedIn = true))
             theirs == null -> shopper.changeCart(cartId, at)
             else -> shopper.receiveCart(cartId, open = held && theirs.checkoutId == null, at)
         }
@@ -327,24 +328,28 @@ class CartService(
     }
 
     /**
-     * Removes [shopperId] once [cartId] has gone, if they're an anonymous shopper whose cart it was.
-     * A shopper who signed in, or has another cart now, stays. Anything else is reported and left,
-     * since the cart has gone either way.
+     * Removes [shopperId] once [cartId] has gone, if they're an anonymous shopper whose cart it was,
+     * and says whether they left. A shopper who signed in, or has another cart now, stays. Anything
+     * else is reported and left, since the cart has gone either way, and the sweep tries again.
      */
-    private suspend fun leave(shopperId: ShopperId, cartId: CartId, at: Instant) {
+    private suspend fun leave(shopperId: ShopperId, cartId: CartId, at: Instant): Boolean =
         try {
-            val shopper = shopperRepository.findShopper(shopperId) ?: return
-            shopper.leave(cartId, at)
+            val shopper = shopperRepository.findShopper(shopperId)
+            shopper != null && shopper.leave(cartId, at)
                 .andThen { event -> shopperRepository.save(event) }
-                .recoverIf({ it is ShopperSignedIn || it is NotTheirCart }) { }
-                .onErr { error -> serviceLog.recordError(ShopperRefused(error)) }
+                .onErr { error ->
+                    if (error !is ShopperSignedIn && error !is NotTheirCart) {
+                        serviceLog.recordError(ShopperRefused(error))
+                    }
+                }
+                .isOk
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Thrown from inside the sweep's count, it would stop the sweep and lose the count
             serviceLog.recordError(ShopperLeaveFailed(at, shopperId, cause = e))
+            false
         }
-    }
 
     /**
      * Merges a cart that was waiting into the shopper's, unless a checkout still holds either, and
@@ -487,24 +492,25 @@ class CartService(
 
     /**
      * Removes the carts that no one has changed for [Cart.EXPIRES_AFTER], so that carts that
-     * shoppers have left don't pile up. It's one run, which a periodic job repeats. A failure is
-     * reported rather than thrown, and the next run tries again.
+     * shoppers have left don't pile up, and then the anonymous shoppers whose cart has gone without
+     * them leaving. It's one run, which a periodic job repeats. A failure is reported rather than
+     * thrown, and the next run tries again.
      *
-     * @return what happened, which is also reported: [CartsExpired] if any expired,
-     * [CartServiceError.CartExpiryFailed] if the run failed, or nothing if none was due
+     * @return what happened, which is also reported: [CartsExpired] if any carts expired,
+     * [ShoppersLeft] if any shoppers whose cart had gone left, [CartServiceError.CartExpiryFailed]
+     * if the run failed, or nothing if none was due
      */
     suspend fun expireCarts(): List<ServiceEvent> {
         val at = clock()
         return try {
             val expired = expireDue(at)
-            if (expired > 0) {
-                val event = CartsExpired(at, expired)
-                serviceLog.recordEvent(event)
-                listOf(event)
-            }
-            else {
-                emptyList()
-            }
+            val left = leaveGone(at)
+            val events = listOfNotNull(
+                CartsExpired(at, expired).takeIf { expired > 0 },
+                ShoppersLeft(at, left).takeIf { left > 0 }
+            )
+            events.forEach { event -> serviceLog.recordEvent(event) }
+            events
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -528,12 +534,32 @@ class CartService(
             expired += due.items.count { cart ->
                 cart.expire(at)
                     .andThen { event -> cartRepository.save(event) }
-                    .onOk { leave(cart.owner, cart.id, at) }
+                    .onOk { val _ = leave(cart.owner, cart.id, at) }
                     .isOk
             }
             after = due.next
         } while (after != null)
         return expired
+    }
+
+    /**
+     * How many anonymous shoppers left whose cart had gone without them, read a batch at a time from
+     * those due. These are the ones whose leaving failed, or whose node stopped before it, when their
+     * cart expired or moved to the account they signed in to. One whose cart moved stays until it's
+     * gone from there too, by expiring or being merged, since a sign-in that stopped part way finds
+     * the cart through them when it's tried again.
+     */
+    private suspend fun leaveGone(at: Instant): Int {
+        var left = 0
+        var after: ShopperCursor? = null
+        do {
+            val due = shopperRepository.findDue(at, after, Page.SIZE)
+            left += due.items.count { shopper ->
+                cartRepository.findCart(shopper.cartId) == null && leave(shopper.id, shopper.cartId, at)
+            }
+            after = due.next
+        } while (after != null)
+        return left
     }
 
     /** The view is built after the change is saved, so failing to build it doesn't undo the change */

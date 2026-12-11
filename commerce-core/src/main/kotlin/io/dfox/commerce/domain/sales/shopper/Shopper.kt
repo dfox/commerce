@@ -3,6 +3,7 @@ package io.dfox.commerce.domain.sales.shopper
 import com.github.michaelbull.result.Err
 import com.github.michaelbull.result.Ok
 import com.github.michaelbull.result.Result
+import io.dfox.commerce.domain.sales.cart.Cart
 import io.dfox.commerce.domain.sales.cart.CartId
 import kotlin.time.Instant
 
@@ -48,7 +49,7 @@ class Shopper private constructor(
          * @return the shopper it makes
          */
         fun applyCreate(event: ShopperCreated): Shopper =
-            Shopper(event.id, version = 0, event.cartId, updatedAt = event.createdAt, event.signedIn)
+            Shopper(id = event.id, version = 0, cartId = event.cartId, updatedAt = event.createdAt, signedIn = event.signedIn)
 
         /**
          * Rebuilds a shopper that a store kept, from the properties of the one it saved. Only stores
@@ -97,15 +98,15 @@ class Shopper private constructor(
             )
         }
         return when (event) {
-            is ShopperCartChanged -> Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, signedIn, waiting)
+            is ShopperCartChanged -> Shopper(id, version = version + 1, cartId = event.cartId, updatedAt = event.createdAt, signedIn, waiting)
             is ShopperCartReceived ->
                 if (event.opened) {
-                    Shopper(id, version + 1, event.cartId, updatedAt = event.createdAt, signedIn, waiting + cartId)
+                    Shopper(id, version = version + 1, cartId = event.cartId, updatedAt = event.createdAt, signedIn, waiting = waiting + cartId)
                 }
                 else {
-                    Shopper(id, version + 1, cartId, updatedAt = event.createdAt, signedIn, waiting + event.cartId)
+                    Shopper(id, version = version + 1, cartId, updatedAt = event.createdAt, signedIn, waiting = waiting + event.cartId)
                 }
-            is ShopperCartMerged -> Shopper(id, version + 1, cartId, updatedAt = event.createdAt, signedIn, waiting - event.cartId)
+            is ShopperCartMerged -> Shopper(id, version = version + 1, cartId, updatedAt = event.createdAt, signedIn, waiting = waiting - event.cartId)
             is ShopperCreated -> throw IllegalStateException("Cannot apply ShopperCreated to an existing shopper")
             // The repository removes a shopper who left, so there's nothing left to apply it to
             is ShopperLeft -> throw IllegalStateException("A shopper who left is removed rather than changed: $id")
@@ -158,6 +159,16 @@ class Shopper private constructor(
         else {
             Ok(ShopperCartMerged(id, sequenceNumber = version + 1, createdAt = at, cartId))
         }
+
+    /**
+     * Says whether the shopper is an anonymous one who has gone unchanged for as long as a cart
+     * lasts unchanged, [Cart.EXPIRES_AFTER]. An anonymous shopper only changes when they get a new
+     * cart, so one whose cart has expired is always due.
+     *
+     * @param at the time to judge them by
+     * @return true if they're anonymous and [at] is on or after [updatedAt] plus [Cart.EXPIRES_AFTER]
+     */
+    fun isDueAt(at: Instant): Boolean = !signedIn && at >= updatedAt + Cart.EXPIRES_AFTER
 
     /**
      * Removes an anonymous shopper whose cart has gone, as when it expires or moves to the account

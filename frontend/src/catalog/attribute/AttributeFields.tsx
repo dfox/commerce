@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { HEADING, INPUT, LABEL } from "../../ui/ui";
+import { HEADING_TEXT, INPUT, LABEL } from "../../ui/ui";
 import { useTranslation } from "react-i18next";
 import { ActionButton } from "../../ui/ActionButton";
 import { withValue } from "./attributes";
@@ -36,7 +36,7 @@ export function AttributeFields({
 
   return (
     <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
-      <legend className={`${HEADING} mb-3 p-0`}>{t("admin.attributes")}</legend>
+      <legend className={`${HEADING_TEXT} mb-3 p-0`}>{t("admin.attributes")}</legend>
       {values.map((row) => (
         <AttributeRow
           key={row.attributeId}

@@ -212,7 +212,12 @@ fun commerceNode(
         meters = meters
     )
     val seeder = dependencies.seeder(seed, generatedImages)
-    val seeding = PeriodicJob(SEEDING, SEEDING_INTERVAL, TopicServiceLog("jobs", topics.operations), meters = meters) {
+    val seeding = PeriodicJob(
+        name = SEEDING,
+        interval = SEEDING_INTERVAL,
+        serviceLog = TopicServiceLog("jobs", topics.operations),
+        meters = meters
+    ) {
         seeder.seedShop()
     }
 

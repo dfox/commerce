@@ -309,7 +309,8 @@ class Cart private constructor(
                         quantity = event.quantity,
                         updatedAt = event.createdAt
                     )
-                } else {
+                }
+                else {
                     item
                 }
             },
@@ -341,7 +342,8 @@ class Cart private constructor(
                         quantity = item.quantity,
                         updatedAt = event.createdAt
                     )
-                } else {
+                }
+                else {
                     item
                 }
             },

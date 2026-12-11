@@ -77,5 +77,5 @@ data class LogRecord<out E : Any>(
      * @param event the record's event, once it has been read
      * @return [event], with the record's correlation ID, actor and via
      */
-    fun <T : Any> recorded(event: T): Recorded<T> = Recorded(event, correlationId?.value, actor, via?.name)
+    fun <T : Any> recorded(event: T): Recorded<T> = Recorded(event, correlationId = correlationId?.value, actor, via = via?.name)
 }

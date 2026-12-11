@@ -15,3 +15,14 @@ data class CartsExpired(
     override val createdAt: Instant,
     val expired: Int
 ): CartServiceEvent
+
+/**
+ * A run of [CartService.expireCarts] found anonymous shoppers whose cart had gone without them
+ * leaving, and had them leave.
+ *
+ * @property left how many
+ */
+data class ShoppersLeft(
+    override val createdAt: Instant,
+    val left: Int
+): CartServiceEvent

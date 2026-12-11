@@ -20,18 +20,23 @@ import io.dfox.commerce.domain.catalog.product.DuplicateSku
 import io.dfox.commerce.domain.catalog.product.Product
 import io.dfox.commerce.domain.catalog.product.ProductAlreadyExists
 import io.dfox.commerce.domain.catalog.product.ProductEvent
+import io.dfox.commerce.domain.catalog.product.ProductPhotoAdded
 import io.dfox.commerce.domain.catalog.product.ProductRepository
 import io.dfox.commerce.domain.catalog.product.ProductVersionConflict
 import io.dfox.commerce.domain.catalog.published.PhotoId
+import io.dfox.commerce.domain.catalog.published.ProductId
 import io.dfox.commerce.domain.catalog.published.Sku
 import io.dfox.commerce.domain.catalog.showcase.DuplicateShowcaseName
 import io.dfox.commerce.domain.catalog.showcase.Showcase
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseName
 import io.dfox.commerce.domain.catalog.showcase.ShowcaseRepository
 import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
+import io.dfox.commerce.infrastructure.messaging.EventLog
 import io.dfox.commerce.infrastructure.messaging.Sweeper
+import io.dfox.commerce.service.Actor
 import io.dfox.commerce.service.inventory.Inventory
 import io.dfox.commerce.service.now
+import kotlinx.coroutines.currentCoroutineContext
 import java.math.BigDecimal
 import java.util.UUID
 import kotlin.time.Instant
@@ -53,6 +58,8 @@ import kotlin.uuid.toKotlinUuid
  * @param seed what the shop starts with, which is only the small shop unless the caller asks for more
  * @param generatedImages where the products' generated images are, if there are any, or else every
  * photo is a placeholder
+ * @param products the products topic, which says which photos an earlier seed added, so an image
+ * drawn again takes the place of the one before, or null to leave earlier images where they are
  * @param clock the time, which each event is made at
  */
 class Seeder(
@@ -66,6 +73,7 @@ class Seeder(
     private val sweeper: Sweeper,
     private val seed: Seed = Fixtures.seed,
     private val generatedImages: GeneratedImages? = null,
+    private val products: EventLog<ProductEvent>? = null,
     private val clock: () -> Instant = ::now
 ) {
     // Whether this node has seeded since it last became the sweeper, which only seedShop changes,
@@ -99,11 +107,12 @@ class Seeder(
         }
         // A product needs its attributes, so they're seeded first
         Fixtures.attributes.forEach { attribute -> seedAttribute(attribute) }
+        val seededBefore = if (generatedImages != null) photosSeededBefore() else emptyMap()
         for (product in seed.products) {
             if (!sweeper.sweepsHere()) {
                 return
             }
-            seedProduct(product)
+            seedProduct(product, seededBefore)
             generatedImages?.writePrompt(product)
         }
         for (family in seed.families) {
@@ -229,7 +238,25 @@ class Seeder(
     }
 
     /** Saves [product], unless an earlier seed did, then its photo and its stock */
-    private suspend fun seedProduct(product: FixtureProduct) {
+    /**
+     * The photos that seeding added to each product before, found by the actor each event names,
+     * which is the one seeding now, so a photo an admin added is never among them. None if seeding
+     * runs without an actor, or there's no topic to read.
+     */
+    private suspend fun photosSeededBefore(): Map<ProductId, Set<PhotoId>> {
+        val seeding = currentCoroutineContext()[Actor] ?: return emptyMap()
+        val added = mutableMapOf<ProductId, MutableSet<PhotoId>>()
+        products?.readAll()?.collect { record ->
+            val event = record.event.get()
+            if (event is ProductPhotoAdded && record.actor == seeding) {
+                added.getOrPut(event.productId) { mutableSetOf() } += event.photoId
+            }
+        }
+        return added
+    }
+
+    /** Seeds [product], with its photo, which takes the place of any in [seededBefore] that earlier seeds added */
+    private suspend fun seedProduct(product: FixtureProduct, seededBefore: Map<ProductId, Set<PhotoId>>) {
         val sku = Sku.of(product.sku).getOrThrow { error ->
             IllegalStateException("Seed SKU ${product.sku} isn't valid: $error")
         }
@@ -255,7 +282,7 @@ class Seeder(
 
         if (seeded != null) {
             val saved = productRepository.findById(seeded) ?: throw IllegalStateException("Product $seeded was seeded but isn't there")
-            seedPhoto(saved)
+            seedPhoto(saved, seededBefore[saved.id].orEmpty())
             seed.stockBySku[product.sku]?.let { quantity ->
                 inventory.receiveFirst(seeded, quantity, clock()).getOrThrow { error ->
                     IllegalStateException("Seed stock for ${product.sku} couldn't be received: $error")
@@ -286,12 +313,13 @@ class Seeder(
 
     /**
      * Stores [product]'s seed photo, unless an earlier seed did, and adds it to the product, unless
-     * it has it. A generated image takes the placeholder's place, which is removed once the image
-     * is on the product, so the product always shows a photo. Each change is saved as the same
+     * it has it. A generated image takes the placeholder's place, and the place of any image in
+     * [seededBefore], which an earlier seed added before the image was drawn again, each removed
+     * once the image is on the product, so the product always shows a photo. Each change is saved as the same
      * event an admin's would be. If another node seeding at the same time changed the product
      * first, the version conflict that a save meets is that node's, so the rest is left to it.
      */
-    private suspend fun seedPhoto(product: Product) {
+    private suspend fun seedPhoto(product: Product, seededBefore: Set<PhotoId>) {
         val (photoId, photo) = seedPhotoFor(product)
         if (!photoStore.contains(photoId)) {
             photoStore.save(photoId, photo)
@@ -307,13 +335,14 @@ class Seeder(
             savePhotoChange(product, added) ?: return
         }
 
-        // Checked even when the image was already there, in case an earlier seed stopped before removing it
-        val placeholderId = placeholderIdOf(product)
-        if (placeholderId != photoId && placeholderId in withPhoto.photos) {
-            val removed = withPhoto.removePhoto(placeholderId, clock()).getOrThrow { error ->
-                IllegalStateException("Seed placeholder $placeholderId couldn't be removed from ${product.sku}: $error")
+        // Checked even when the image was already there, in case an earlier seed stopped before removing them
+        val replaced = (seededBefore + placeholderIdOf(product)) - photoId
+        var current = withPhoto
+        for (earlier in replaced.filter { it in withPhoto.photos }) {
+            val removed = current.removePhoto(earlier, clock()).getOrThrow { error ->
+                IllegalStateException("Seed photo $earlier couldn't be removed from ${product.sku}: $error")
             }
-            val _ = savePhotoChange(withPhoto, removed)
+            current = savePhotoChange(current, removed) ?: return
         }
     }
 

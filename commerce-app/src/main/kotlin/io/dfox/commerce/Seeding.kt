@@ -24,5 +24,6 @@ fun Dependencies.seeder(seed: Seed = Fixtures.seed, generatedImages: GeneratedIm
         productSearch,
         sweeper = topics.sweeper,
         seed = seed,
-        generatedImages = generatedImages
+        generatedImages = generatedImages,
+        products = topics.products
     )

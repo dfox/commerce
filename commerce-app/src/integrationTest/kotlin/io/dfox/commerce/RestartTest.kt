@@ -20,7 +20,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 /**
  * The topics are where everything is saved, so a second set of components over the same topics,
@@ -61,15 +60,13 @@ class RestartTest {
         )
 
         val job = running.searchBuild.launchIn(this)
-        // The build marks the index before it refreshes it, so it's done once the products are found
+        // The index refreshes on its own too, so the products can be found before the build marks it
         withTimeout(60.seconds) {
-            while (running.adminService.findProducts(SortLanguage.ENGLISH).items.size < Fixtures.products.size) {
+            while (!index.isBuilt() || running.adminService.findProducts(SortLanguage.ENGLISH).items.size < Fixtures.products.size) {
                 delay(10)
             }
         }
         job.cancel()
-
-        assertTrue(index.isBuilt())
     }
 
     @Test

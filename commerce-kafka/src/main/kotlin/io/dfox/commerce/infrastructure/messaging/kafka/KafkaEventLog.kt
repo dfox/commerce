@@ -17,6 +17,7 @@ import io.dfox.commerce.infrastructure.messaging.CorrelationId
 import io.dfox.commerce.infrastructure.messaging.TopicSpec
 import io.dfox.commerce.service.PartitionProgress
 import io.dfox.commerce.service.now
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -464,12 +465,28 @@ internal class KafkaEventLog<E : Any>(
             consumer.subscribe(listOf(topic), rebalances)
         }
 
-        /** Closes the consumer once any call it's in has finished, which leaves the group */
+        /**
+         * Closes the consumer once any call it's in has finished, which leaves the group. One that
+         * hasn't been closed after [CLOSE_WAIT], such as one in a long poll, is woken, which ends
+         * the poll, and closed anyway, so stopping a node can't wait for good.
+         */
         fun close() {
             metrics.close()
-            runBlocking(dispatcher) {
+            // Started apart from the wait, since a block that's waiting for its thread can't be cancelled
+            // until it gets it, which would hold the wait as long as the poll
+            val closing = CoroutineScope(dispatcher).async {
                 backlogGauges.values.forEach { gauge -> val _ = connection.meters.remove(gauge) }
                 consumer.close()
+            }
+            val closed = runBlocking { withTimeoutOrNull(CLOSE_WAIT) { closing.await() } } != null
+            if (!closed) {
+                backlogGauges.values.toList().forEach { gauge -> val _ = connection.meters.remove(gauge) }
+                consumer.wakeup()
+                try {
+                    consumer.close()
+                } catch (_: ConcurrentModificationException) {
+                    // The poll was using it at that moment, and it goes with the process that's stopping
+                }
             }
         }
 
@@ -632,7 +649,7 @@ internal class KafkaEventLog<E : Any>(
         /** How long a poll waits, at least, while its consumer joins its group */
         val JOIN_WAIT = 200.milliseconds
 
-        /** How long closing waits for a read to finish with the reader it shares */
+        /** How long closing waits for a read to finish with the reader it shares, or a group's consumer for its poll */
         val CLOSE_WAIT = 5.seconds
     }
 }

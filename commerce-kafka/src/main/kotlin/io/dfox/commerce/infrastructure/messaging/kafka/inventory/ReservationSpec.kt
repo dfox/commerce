@@ -49,7 +49,8 @@ internal object ReservationSpec {
         apply = { current, event ->
             if (event is ReservationRequested) {
                 Reservation.Companion.applyRequested(event)
-            } else {
+            }
+            else {
                 checkNotNull(current) { "${event.reservationId} was changed before it was requested" }.applyEvent(event)
             }
         },
@@ -72,7 +73,8 @@ internal object ReservationSpec {
                     ?.let(held::aggregate)
                     ?.takeIf { it.isOpenAt(event.createdAt) }
                     ?.let(::ActiveReservationExists)
-            } else {
+            }
+            else {
                 null
             }
         },

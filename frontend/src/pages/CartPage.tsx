@@ -61,9 +61,9 @@ export function CartPage() {
         onCheckout={() => void act(shopper.startCheckout)}
       />
       <main className="mx-auto block h-auto max-w-7xl px-4 py-8 sm:px-6">
-        <h1 className="m-0 mb-6 text-3xl font-semibold md:text-5xl">{t("cart.title")}</h1>
+        <h1 className="mx-0 mt-0 mb-6 text-3xl font-semibold md:text-5xl">{t("cart.title")}</h1>
         {/* In the page from the start, so that a notice added to it is announced */}
-        <p role="status" className="m-0 mb-6 empty:hidden">
+        <p role="status" className="mx-0 mt-0 mb-6 empty:hidden">
           {notice && (
             <>
               {notice} <a href="/" className="text-ink">{t("cartPage.continueShopping")}</a>

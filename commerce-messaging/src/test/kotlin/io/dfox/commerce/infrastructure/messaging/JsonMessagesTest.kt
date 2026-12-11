@@ -29,7 +29,7 @@ class JsonMessagesTest {
     fun `a record is written with its message in its envelope, an operation from the JSON it was reported as`() {
         val position = PartitionOffset(0, 1)
         val failed = CartExpiryFailed(Instant.parse("2026-01-01T12:00:00Z"), IllegalStateException("Down"))
-        val operation = LogRecord<Any>(log = "operations", position, key = "cart", Ok(JsonMessages.operation(failed, source = "cart")), correlationId = null)
+        val operation = LogRecord<Any>(log = "operations", position, key = "cart", event = Ok(JsonMessages.operation(failed, source = "cart")), correlationId = null)
         val unreadable = LogRecord<Any>(log = "carts", position, key = "cart-1", Err(EventDecodeFailed("Unknown event")), correlationId = null)
 
         val written = JsonMessages.recordJson(operation)

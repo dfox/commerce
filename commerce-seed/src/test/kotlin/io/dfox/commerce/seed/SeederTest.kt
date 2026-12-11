@@ -35,6 +35,12 @@ import io.dfox.commerce.infrastructure.catalog.search.IndexedProductSearch
 import io.dfox.commerce.infrastructure.messaging.Sweeper
 import io.dfox.commerce.service.coVerifyCalled
 import io.dfox.commerce.service.inventory.Inventory
+import io.dfox.commerce.infrastructure.messaging.EventLog
+import io.dfox.commerce.infrastructure.messaging.LogRecord
+import io.dfox.commerce.infrastructure.messaging.PartitionOffset
+import io.dfox.commerce.service.Actor
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
 import io.mockk.MockKMatcherScope
 import io.mockk.coEvery
 import io.mockk.every
@@ -275,6 +281,46 @@ class SeederTest {
         assertEquals(listOf(lampCreated, placeholderRemoved), productSaves)
     }
 
+    @Test
+    fun `an image drawn again takes the place of the one an earlier seed added, and leaves an admin's photo`() = runBlocking {
+        val generated = generatedImagesWithTheLamps()
+        val seeding = Actor.Process("seeding")
+        // An earlier seed added the image as it was first drawn, and then an admin added a photo of their own
+        val firstImageId = PhotoId.random()
+        val adminPhotoId = PhotoId.random()
+        val firstImageAdded = savedLamp(withPhoto = false).addPhoto(firstImageId, at).unwrap()
+        val withFirstImage = savedLamp(withPhoto = false).applyEvent(firstImageAdded)
+        val adminPhotoAdded = withFirstImage.addPhoto(adminPhotoId, at).unwrap()
+        val lamp = withFirstImage.applyEvent(adminPhotoAdded)
+        val products = mockk<EventLog<ProductEvent>>()
+        every { products.readAll(any(), any()) } returns flowOf(
+            productRecord(1, firstImageAdded, seeding),
+            productRecord(2, adminPhotoAdded, Actor.Admin("admin"))
+        )
+        coEvery { productRepository.findById(lampId) } returns lamp
+        val imageId = PhotoId(UUID.nameUUIDFromBytes("photo:LAMP-1:".toByteArray() + imageBytes).toKotlinUuid())
+        coEvery { photoStore.contains(imageId) } returns false
+        coEvery { photoStore.save(imageId, match { photo -> photo.bytes().contentEquals(imageBytes) }) } returns Unit
+
+        withContext(seeding) { seederWith(generated, products).seedShop() }
+
+        val imageAdded = lamp.addPhoto(imageId, at).unwrap()
+        val firstImageRemoved = lamp.applyEvent(imageAdded).removePhoto(firstImageId, at).unwrap()
+        assertEquals(listOf(lampCreated, imageAdded, firstImageRemoved), productSaves)
+    }
+
+    /** [event] as the products topic holds it at [offset], written for [actor] */
+    private fun productRecord(offset: Long, event: ProductEvent, actor: Actor): LogRecord<ProductEvent> =
+        LogRecord(
+            log = "products",
+            position = PartitionOffset(0, offset),
+            key = lampId.toString(),
+            event = Ok(event),
+            correlationId = null,
+            actor = actor,
+            writtenAt = at
+        )
+
     // A generated image for the lamp, which is any PNG that isn't its placeholder
     private val imageBytes = PlaceholderPhotos.of("LAMP-1-GENERATED", "Generated Lamp")
 
@@ -291,7 +337,7 @@ class SeederTest {
         return imageId to savedLamp(withPhoto = true).addPhoto(imageId, at).unwrap()
     }
 
-    private fun seederWith(generated: Path) = Seeder(
+    private fun seederWith(generated: Path, products: EventLog<ProductEvent>? = null) = Seeder(
         attributeRepository,
         productRepository,
         productFamilyRepository,
@@ -301,7 +347,8 @@ class SeederTest {
         productSearch,
         sweeper,
         seed = Seed(listOf(lamp), stockBySku = mapOf("LAMP-1" to 5)),
-        generatedImages = GeneratedImages(generated)
+        generatedImages = GeneratedImages(generated),
+        products = products
     ) { at }
 
     // A family of a blue lamp and a red one, whose products an earlier seed saved without it

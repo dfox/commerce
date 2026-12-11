@@ -34,7 +34,8 @@ internal object ShowcaseSpec {
         apply = { current, event ->
             if (event is ShowcaseCreated) {
                 Showcase.applyCreate(event)
-            } else {
+            }
+            else {
                 checkNotNull(current) { "${event.showcaseId} was changed before it was created" }.applyEvent(event)
             }
         },

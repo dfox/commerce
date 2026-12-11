@@ -17,25 +17,30 @@ interface SearchIndex {
     val sorts: Set<String>
 
     /**
-     * Keeps documents, each unless the index has a later version of it, so that an event delivered
-     * again, or read again by a rebuild, can't undo a later one. The same version is written again,
-     * so a rebuild can rewrite a document whose version hasn't changed. A [find] may not see what it
-     * wrote until the index next refreshes, which on a server is a moment later, or until [refresh]
+     * Keeps documents, each unless it's behind what the index has: older in any of the
+     * [versions][SearchDocument.versions] the two share. So an event delivered again, or read again
+     * by a rebuild, can't undo a later one, and of two writes made at once from copies a moment
+     * behind, one on the product and one on its family, the one behind is refused rather than
+     * kept, and can be tried again. A document that isn't behind is written again even if it's the
+     * same, so a rebuild can rewrite one that hasn't changed. A [find] may not see what it wrote
+     * until the index next refreshes, which on a server is a moment later, or until [refresh]
      * returns. Waiting for that on every write would let only one write a second through a
      * subscription that writes each event in turn.
      *
      * @param documents the documents
+     * @return the IDs of the documents it refused as behind, which is none if it kept them all
      * @throws IllegalArgumentException if a document doesn't have a key for exactly each of [sorts]
      */
-    suspend fun putAll(documents: Collection<SearchDocument>)
+    suspend fun putAll(documents: Collection<SearchDocument>): Set<String>
 
     /**
      * Keeps one document, as [putAll] does.
      *
      * @param document the document
+     * @return whether it kept it, which it doesn't if it's behind what the index has
      * @throws IllegalArgumentException if it doesn't have a key for exactly each of [sorts]
      */
-    suspend fun put(document: SearchDocument): Unit = putAll(listOf(document))
+    suspend fun put(document: SearchDocument): Boolean = putAll(listOf(document)).isEmpty()
 
     /** Returns once a [find] sees everything written before it was called, for a rebuild and tests */
     suspend fun refresh()

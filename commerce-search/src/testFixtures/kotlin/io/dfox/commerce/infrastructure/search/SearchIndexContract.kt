@@ -203,7 +203,7 @@ abstract class SearchIndexContract {
     fun `a later version replaces a document and moves it in the order`() = runBlocking {
         putAll(listOf(document("1", text = english("Desk lamp")), document("2")))
 
-        put(document("1", version = 1, text = english("Floor lamp"), sortKeys = keys("key 3")))
+        put(document("1", versions = versions(product = 1), text = english("Floor lamp"), sortKeys = keys("key 3")))
 
         assertEquals(emptyList(), find("desk"))
         assertEquals(listOf("1"), find("floor"))
@@ -211,10 +211,10 @@ abstract class SearchIndexContract {
     }
 
     @Test
-    fun `an earlier version is passed over`() = runBlocking {
-        put(document("1", version = 2, text = english("Floor lamp")))
+    fun `an earlier version is passed over, and said to be refused`() = runBlocking {
+        put(document("1", versions = versions(product = 2), text = english("Floor lamp")))
 
-        put(document("1", version = 1, text = english("Desk lamp")))
+        assertEquals(setOf("1"), write(document("1", versions = versions(product = 1), text = english("Desk lamp"))))
 
         assertEquals(listOf("1"), find("floor"))
         assertEquals(emptyList(), find("desk"))
@@ -222,12 +222,37 @@ abstract class SearchIndexContract {
 
     @Test
     fun `the same version is written again so a rebuild can rewrite it`() = runBlocking {
-        put(document("1", version = 1, text = english("Desk lamp")))
+        put(document("1", versions = versions(product = 1), text = english("Desk lamp")))
 
-        put(document("1", version = 1, text = english("Floor lamp")))
+        assertEquals(emptySet(), write(document("1", versions = versions(product = 1), text = english("Floor lamp"))))
 
         assertEquals(listOf("1"), find("floor"))
         assertEquals(emptyList(), find("desk"))
+    }
+
+    @Test
+    fun `a document behind on one version is refused, even ahead on another, whichever is written first`() = runBlocking {
+        // A product and its family changed at once, and each write had a copy of the other a moment behind
+        val productChanged = document("1", versions = versions(product = 2, family = 1), text = english("Floor lamp"))
+        val familyChanged = document("1", versions = versions(product = 1, family = 2), text = english("Desk lamp"))
+        put(document("1", versions = versions(product = 1, family = 1)))
+
+        assertEquals(emptySet(), write(productChanged))
+        assertEquals(setOf("1"), write(familyChanged))
+        assertEquals(listOf("1"), find("floor"))
+
+        // The family's write, tried again once its copy of the product has caught up, has both changes
+        assertEquals(emptySet(), write(document("1", versions = versions(product = 2, family = 2), text = english("Floor lamp"))))
+    }
+
+    @Test
+    fun `a document is only compared on the versions it shares with the one kept`() = runBlocking {
+        // A product that left one family for another, whose version is lower
+        put(document("1", versions = mapOf("product" to 1L, "family:a" to 5L), text = english("Desk lamp")))
+
+        assertEquals(emptySet(), write(document("1", versions = mapOf("product" to 2L, "family:b" to 1L), text = english("Floor lamp"))))
+
+        assertEquals(listOf("1"), find("floor"))
     }
 
     @Test
@@ -528,16 +553,26 @@ abstract class SearchIndexContract {
 
     /** Writes [documents] and refreshes, since a find needn't see a write until then */
     private suspend fun putAll(documents: Collection<SearchDocument>) {
-        index.putAll(documents)
-        index.refresh()
+        val _ = write(*documents.toTypedArray())
     }
 
     private suspend fun put(document: SearchDocument) = putAll(listOf(document))
 
+    /** Writes [documents] and refreshes, so a find sees them, and gives the IDs refused */
+    private suspend fun write(vararg documents: SearchDocument): Set<String> {
+        val refused = index.putAll(documents.toList())
+        index.refresh()
+        return refused
+    }
+
+    /** A product's version, and its family's if it has one */
+    private fun versions(product: Long, family: Long? = null): Map<String, Long> =
+        mapOf("product" to product) + listOfNotNull(family?.let { "family:a" to it })
+
     // Keys that put documents in the order of their IDs, in both sorts, unless they're given
     private fun document(
         id: String,
-        version: Long = 0,
+        versions: Map<String, Long> = versions(product = 0),
         keywords: List<String> = emptyList(),
         text: Map<Locale, List<String>> = emptyMap(),
         sortKeys: Map<String, String> = keys("key $id"),
@@ -545,7 +580,7 @@ abstract class SearchIndexContract {
         body: Map<Locale, List<String>> = emptyMap()
     ) = SearchDocument(
         id,
-        version,
+        versions,
         keywords,
         text,
         sortKeys,

@@ -143,7 +143,7 @@ class IndexedProductSearchTest {
     /** Hands [events] to the search's subscription, as the products topic would, and says what it wrote to the index */
     private suspend fun indexed(vararg events: ProductEvent): List<SearchDocument> {
         val written = mutableListOf<SearchDocument>()
-        coEvery { index.put(capture(written)) } returns Unit
+        coEvery { index.put(capture(written)) } returns true
         val records = events.map(::recordOf)
         coEvery { consumer.poll(any(), any()) } returns listOf(records)
         val _ = search.subscription.runOnce()
@@ -164,7 +164,7 @@ class IndexedProductSearchTest {
         val document = indexed(created).single()
 
         assertEquals(lamp.id.toString(), document.id)
-        assertEquals(0L, document.version)
+        assertEquals(mapOf("product" to 0L), document.versions)
         assertEquals(listOf("LAMP-1"), document.keywords)
         assertEquals(mapOf(Locale.ENGLISH to listOf("Desk lamp"), spanishLocale to listOf("Lámpara")), document.text)
         assertEquals(mapOf(Locale.ENGLISH to listOf("A product"), spanishLocale to listOf("Un producto")), document.body)
@@ -215,7 +215,7 @@ class IndexedProductSearchTest {
 
         val document = indexed(created).single()
 
-        assertEquals(1L, document.version)
+        assertEquals(mapOf("product" to 1L), document.versions)
         assertEquals(mapOf(Locale.ENGLISH to listOf("Floor lamp")), document.text)
     }
 
@@ -295,7 +295,7 @@ class IndexedProductSearchTest {
     /** Hands [event] to the search's subscription to families, and says what it wrote to the index */
     private suspend fun indexedFamily(event: ProductFamilyEvent): List<SearchDocument> {
         val written = mutableListOf<Collection<SearchDocument>>()
-        coEvery { index.putAll(capture(written)) } returns Unit
+        coEvery { index.putAll(capture(written)) } returns emptySet()
         coEvery { familyConsumer.poll(any(), any()) } returns listOf(listOf(familyRecordOf(event)))
         val _ = search.familySubscription.runOnce()
         return written.flatten()
@@ -322,8 +322,8 @@ class IndexedProductSearchTest {
         val document = indexed(joined).single()
 
         assertEquals(family.id.toString(), document.group)
-        // The product's version and the family's, which are both 1
-        assertEquals(2L, document.version)
+        // The product's version and the family's, named by its ID, which are both 1
+        assertEquals(mapOf("product" to 1L, "family:${family.id}" to 1L), document.versions)
         assertEquals(mapOf(Locale.ENGLISH to listOf("Lead, Black", "Dog Lead")), document.text)
         assertEquals(mapOf(Locale.ENGLISH to listOf("A product", "For dogs")), document.body)
         assertEquals("lead, black\u0001LEAD-BLK", document.sortKeys["en"])
@@ -349,7 +349,7 @@ class IndexedProductSearchTest {
 
         val document = indexedFamily(rename).single()
 
-        assertEquals(3L, document.version)
+        assertEquals(mapOf("product" to 1L, "family:${family.id}" to 2L), document.versions)
         assertEquals("rope lead\u0001${family.id}", document.sortKeys["listing-en"])
     }
 
@@ -359,6 +359,30 @@ class IndexedProductSearchTest {
         coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to blackLead)
 
         assertEquals(emptyList(), indexedFamily(listed))
+    }
+
+    @Test
+    fun `a product's write that the search refuses as behind is tried again`() = runBlocking {
+        coEvery { productRepository.findById(familyLead.id) } returns familyLead
+        coEvery { familyRepository.findById(family.id) } returns family
+        coEvery { index.put(any()) } returns false
+        coEvery { consumer.poll(any(), any()) } returns listOf(listOf(recordOf(joined)))
+
+        val _ = search.subscription.runOnce()
+
+        coVerifyCalled { consumer.retryLater(recordOf(joined), SearchWriteBehind(setOf(familyLead.id)).toString()) }
+    }
+
+    @Test
+    fun `a family's write that the search refuses as behind is tried again`() = runBlocking {
+        coEvery { familyRepository.findById(family.id) } returns family
+        coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to familyLead)
+        coEvery { index.putAll(any()) } returns setOf(familyLead.id.toString())
+        coEvery { familyConsumer.poll(any(), any()) } returns listOf(listOf(familyRecordOf(listed)))
+
+        val _ = search.familySubscription.runOnce()
+
+        coVerifyCalled { familyConsumer.retryLater(familyRecordOf(listed), SearchWriteBehind(setOf(familyLead.id)).toString()) }
     }
 
     @Test
@@ -375,7 +399,7 @@ class IndexedProductSearchTest {
         coEvery { productRepository.findByIds(setOf(blackLead.id)) } returns mapOf(blackLead.id to familyLead)
         coEvery { familyRepository.findByIds(setOf(family.id)) } returns mapOf(family.id to family)
         val written = slot<Collection<SearchDocument>>()
-        coEvery { index.putAll(capture(written)) } returns Unit
+        coEvery { index.putAll(capture(written)) } returns emptySet()
 
         val _ = search.rebuild()
 
@@ -428,7 +452,7 @@ class IndexedProductSearchTest {
         every { products.readAll(emptyList(), any()) } returns listOf(lampCreated, chairCreated, rename).map(::recordOf).asFlow()
         coEvery { productRepository.findByIds(setOf(lamp.id, chair.id)) } returns mapOf(lamp.id to lamp, chair.id to armchair)
         val written = slot<Collection<SearchDocument>>()
-        coEvery { index.putAll(capture(written)) } returns Unit
+        coEvery { index.putAll(capture(written)) } returns emptySet()
 
         assertEquals(2, search.rebuild())
 
@@ -449,7 +473,7 @@ class IndexedProductSearchTest {
             created.map { it.second }.filter { it.id in ids }.associateBy { it.id }
         }
         val batches = mutableListOf<Collection<SearchDocument>>()
-        coEvery { index.putAll(capture(batches)) } returns Unit
+        coEvery { index.putAll(capture(batches)) } returns emptySet()
 
         assertEquals(150, search.rebuild())
 
