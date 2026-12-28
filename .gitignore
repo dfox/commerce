@@ -30,3 +30,6 @@ local-ai/*
 !local-ai/start.sh
 
 
+
+# Output of the Ralph loop, in scripts/ralph-loop.sh
+logs/

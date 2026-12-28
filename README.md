@@ -19,6 +19,8 @@ The following concepts are covered, and [Concepts](#concepts) gives the design d
 
 Years ago I wanted to write a tutorial website to share the things I've learned during my career. I've done a lot of work over the years for e-commerce businesses, and so that was meant to be the focus. E-commerce is something that we are all very familiar with, but is a complex enough domain to demonstrate features without them being "forced".
 
+I used AI extensively in developing this application. It really shows in the docs, which are a but hard to read 
+
 ## Quick start
 
 The shop runs on Kafka, OpenSearch and SeaweedFS, which Docker starts for you, so you need Java and Docker.
@@ -290,4 +292,4 @@ The documents are meant to be read in phases. The design comes first, and needs 
 | [Telemetry](docs/operating/telemetry.md) | Each server's metrics, Prometheus and the Grafana dashboard, which labels to use, and the test that keeps the dashboard honest |
 | [Build and test](docs/operating/build-and-test.md) | How Gradle builds the frontend and the API docs, the tests, the architecture rules and coverage |
 
-[The plan](PLAN.md) holds work in progress, what's planned or proposed, what's out of scope, and the known gaps.
+[The specs](specs/) hold what's being built, planned or proposed, and [the plan](PLAN.md) holds what's out of scope and the known gaps. `./scripts/ralph-loop.sh plan` writes specs' steps from the code, and `./scripts/ralph-loop.sh` builds the queued specs a step at a time, as [the constitution](.specify/memory/constitution.md) describes.

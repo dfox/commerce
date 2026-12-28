@@ -1,18 +1,15 @@
 # Plan
 
-This file holds everything that isn't built yet: work in progress, what's planned or proposed, what's out of scope, and the known gaps in what exists. `README.md` and `docs/` describe only what the application does now, so when an item here is done, it leaves this file and its result goes into the docs.
+This file holds what's out of scope and the known gaps in what exists. What's being built, or is planned or proposed, is a spec in `specs/`, which `.specify/memory/constitution.md` describes. `README.md` and `docs/` describe only what the application does now, so when a gap is fixed, it leaves this file and its result goes into the docs.
 
 ## How to work from this file
 
 This section is for agents as much as people. Read it, and the base prompt in `CLAUDE.md`, before starting on an item.
 
-**Every item has a number**, such as #30, and a status. Numbers are never reused, so a reference to one stays unambiguous. The next free number is **#181**.
+**Every item has a number**, such as #30, and a status. Specs take their numbers from the same sequence, and numbers are never reused, so a reference to one stays unambiguous. The next free number is **#182**.
 
 | Status | Meaning | What an agent does |
 |---|---|---|
-| **In progress** | Being built, possibly over several sessions | Carry on from the item's checklist, ticking steps off as they're done |
-| **Planned** | The direction is decided, but nothing is built | Build it when asked, following the decisions in the item |
-| **Proposed** | An idea that hasn't been agreed | Don't build it. Discuss it when asked, and record what's decided |
 | **Open** | A problem worth fixing, with no fix decided | Fix it when asked. If the item gives a direction, start there, and ask if the fix needs a decision the item doesn't make |
 | **Accepted** | A trade-off kept on purpose | Don't fix it unless asked. Keep it true when changing nearby code, and update it if a change makes it better or worse |
 | **To confirm** | Behaviour whose intent isn't known | Ask before changing it |
@@ -20,7 +17,7 @@ This section is for agents as much as people. Read it, and the base prompt in `C
 
 Statuses were first given when this file was made from the README's list of gaps. Where the README didn't say whether a gap was meant to be fixed, the status is a reading of it *(inferred)*.
 
-**Starting an item.** Only take on an item the user has asked for. Read the documents it links to. If the work will take more than one session, or more than a few steps, move it to [In progress](#in-progress) first, with a checklist of steps, so that a session that stops part way can be picked up by another.
+**Fixing a gap.** Only take on an item the user has asked for. Read the documents it links to. A fix that's more than a few steps, or that the Ralph loop should build, becomes a spec in `specs/` with the item's number, and the item leaves this file. Repoint links to it in `README.md` and `docs/` at the spec.
 
 **Recording decisions.** When the user decides something about an item, write it into the item under **Decisions**, with the date, such as *2026-11-12: one node sweeps, rather than each its own partitions*. Decisions are what a later agent can't work out from the code.
 
@@ -34,18 +31,6 @@ Statuses were first given when this file was made from the README's list of gaps
 - **What happens**, in the body: the behaviour as it is, and why it matters.
 - **Direction**, if there is one: how it could be fixed, and at what cost.
 - **Decisions**, if any have been made.
-
-## In progress
-
-## Planned and proposed
-
-### #116. Tests in a real browser
-
-**Proposed** · Build
-
-Nothing runs the shop in a browser. The frontend's tests run in Node, on logic that needs no DOM, and the integrated suite drives the API through Ktor's test host. So what only a browser does goes untested: the pages themselves, the cookies a browser keeps or refuses, `SameSite` and redirects, the admin page sending itself to sign in on a 401, and the shop's "Sign in" and "Sign out". `SignInOnKeycloakTest` already plays a browser by hand, finding Keycloak's form with a regex and carrying its cookies itself, which breaks if Keycloak's page changes and doesn't show what a real browser would do.
-
-Playwright could drive a real browser through a few whole journeys: buying something, signing in with a cart, and an admin editing a product. They'd sit beside the integrated suite's green paths, not replace the route and service tests, since a browser test is slow and has more ways to fail for reasons that aren't the code's. Playwright has a Java API, so the journeys could run in the integrated suite against a node listening on a real port, as `MetricsTest` starts one, rather than as a second test runner in Node. Either way, CI would download a browser, and the frontend's test rule, which allows React Testing Library but no other test library, would need revisiting. Keycloak only sends browsers back to `http://localhost:8080`, so the node would need that port, or the test's realm another redirect.
 
 ## Out of scope
 
