@@ -19,8 +19,6 @@ The following concepts are covered, and [Concepts](#concepts) gives the design d
 
 Years ago I wanted to write a tutorial website to share the things I've learned during my career. I've done a lot of work over the years for e-commerce businesses, and so that was meant to be the focus. E-commerce is something that we are all very familiar with, but is a complex enough domain to demonstrate features without them being "forced".
 
-I used AI extensively in developing this application. It really shows in the docs, which are a but hard to read 
-
 ## Quick start
 
 The shop runs on Kafka, OpenSearch and SeaweedFS, which Docker starts for you, so you need Java and Docker.
