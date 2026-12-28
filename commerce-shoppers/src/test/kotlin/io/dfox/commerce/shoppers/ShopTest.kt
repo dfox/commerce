@@ -12,7 +12,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** How the shop's answers are read and recorded, from a stand-in server that answers at once */
 class ShopTest {
@@ -54,15 +54,17 @@ class ShopTest {
 
     @Test
     fun `an admin's request is timed from when its token is ready`() = runBlocking {
-        // As when Keycloak is slow to give the admin a new token
+        // As when Keycloak is slow to give the admin a new token. It's far longer than a request, even the
+        // JVM's first on a slow CI runner, so only the token's time leaking in could reach it
+        val tokenDelay = 3.seconds
         val slowToken: suspend () -> String = {
-            delay(500.milliseconds)
+            delay(tokenDelay)
             "token"
         }
 
         val _ = Shop(client, stats, token = slowToken).findSalesSummary()
 
         val took = timesOf("GET /admin/sales/summary").max
-        assertTrue(took < 400.milliseconds, "Took $took")
+        assertTrue(took < tokenDelay, "Took $took")
     }
 }
